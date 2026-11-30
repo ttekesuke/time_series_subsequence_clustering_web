@@ -1971,13 +1971,14 @@ watch(open, (next, prev) => {
   width: 150px;
 }
 .dimension-policy-row-slot {
-  width: 120px;
-  min-height: 66px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-start;
   gap: 3px;
-  padding-top: 1px;
+  padding: 0;
   box-sizing: border-box;
 }
 .dimension-policy-checkbox {
