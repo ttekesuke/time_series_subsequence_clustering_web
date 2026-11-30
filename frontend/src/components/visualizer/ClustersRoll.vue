@@ -713,14 +713,10 @@ defineExpose({ scrollWrapper })
 }
 
 .scroll-wrapper {
-  flex: 1 1 0;
+  flex: 1;
   min-width: 0;
   min-height: 0;
-  /* Cluster rows can require vertical scrolling. Keep the vertical scrollbar
-     allocated even when the last row sits exactly at the viewport boundary,
-     so scrollbar appearance cannot repeatedly change the available width. */
-  overflow-x: auto;
-  overflow-y: scroll;
+  overflow: auto;
 }
 
 .canvas-space {
