@@ -3,10 +3,6 @@
 
 function _generate_polyphonic_limits()
   return (
-    future_steps=Config.polyphonic_resource_limit(
-      "POLYPHONIC_MAX_FUTURE_STEPS",
-      Config.POLYPHONIC_MAX_FUTURE_STEPS_DEFAULT,
-    ),
     streams_per_step=Config.polyphonic_resource_limit(
       "POLYPHONIC_MAX_STREAMS_PER_STEP",
       Config.POLYPHONIC_MAX_STREAMS_PER_STEP_DEFAULT,
@@ -140,10 +136,6 @@ function _validate_generate_polyphonic_request!(raw_gp)
     isempty(raw_stream_counts) && _invalid_generate_polyphonic_request(
       "empty_stream_counts",
       "generate_polyphonic.stream_counts must not be empty when provided.",
-    )
-    length(raw_stream_counts) <= limits.future_steps || _invalid_generate_polyphonic_request(
-      "limit_exceeded",
-      "generate_polyphonic.stream_counts has $(length(raw_stream_counts)) future steps; limit is $(limits.future_steps).",
     )
     for (index, raw_count) in enumerate(raw_stream_counts)
       push!(stream_counts, _request_finite_int(raw_count, "generate_polyphonic.stream_counts[$(index)]"))
