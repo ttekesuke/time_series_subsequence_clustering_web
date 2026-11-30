@@ -63,7 +63,7 @@
           @input="onStepsInput"
           @blur="onStepsBlur"
           min="1"
-          max="400"
+          max="256"
           class="step-input mr-1"
         >
       </div>
@@ -589,12 +589,14 @@ const onStepsBlur = (e: Event) => {
     return
   }
 
-  const v = parseInt(raw, 10)
-  if (Number.isNaN(v) || v < 1) {
+  const parsed = parseInt(raw, 10)
+  if (Number.isNaN(parsed) || parsed < 1) {
     stepsDraft.value = String(props.steps)
     target.value = stepsDraft.value
     return
   }
+  // Keep the UI within the backend's default request limit.
+  const v = Math.min(parsed, 256)
   if (v !== props.steps) emit('update:steps', v)
   stepsDraft.value = String(v)
   target.value = stepsDraft.value
