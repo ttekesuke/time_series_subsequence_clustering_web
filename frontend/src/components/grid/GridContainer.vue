@@ -1051,4 +1051,30 @@ const applyGeneratedParams = async (params: any) => {
   z-index: 4;
   background-color: white;
 }
+
+/* Keep optional row-prefix controls beside the parameter label.
+   Without a flex row, the prefix <div> occupies its own line and pushes
+   the label below the visible row. */
+.row-label {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.row-prefix-space {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.row-label-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>
