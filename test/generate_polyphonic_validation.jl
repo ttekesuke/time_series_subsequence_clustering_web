@@ -63,15 +63,16 @@ end
   @test err.code == "non_finite_number"
 end
 
-@testset "generate_polyphonic configured structural limits are enforced" begin
-  withenv("POLYPHONIC_MAX_FUTURE_STEPS" => "2") do
+@testset "generate_polyphonic future steps are not capped" begin
+  withenv("VOICEVOX_ENABLED" => "false") do
     p = _valid_gp_payload()
-    p["stream_counts"] = Any[1, 1, 1]
-    err = _validation_error(p)
-    @test err isa _gpv_controller.GeneratePolyphonicRequestError
-    @test err.code == "limit_exceeded"
+    p["stream_counts"] = fill(1, 360)
+    validated = _gpv_controller._validate_generate_polyphonic_request!(p)
+    @test length(validated.stream_counts) == 360
   end
+end
 
+@testset "generate_polyphonic configured structural limits are enforced" begin
   withenv("POLYPHONIC_MAX_NOTES_PER_STREAM" => "1") do
     err = _validation_error(_valid_gp_payload())
     @test err isa _gpv_controller.GeneratePolyphonicRequestError
