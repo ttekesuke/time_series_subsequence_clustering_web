@@ -86,7 +86,7 @@ steps_to_generate = length(stream_counts)
 
 `stream_counts` 自体を省略した場合は `[1]` が補われます。ただし、明示的に空配列 `[]` を送ると422です。
 
-backend入口では各値を `1..16`（default）として検証し、future step数もdefault 256以下に制限します。これらのlimitは環境変数で変更できます。
+backend入口では各値を `1..16`（default）として検証します。future step数には固定上限を設けません。
 
 各stepの `desired_stream_count` は検証済みの `stream_counts[step]` そのものです。
 
@@ -134,7 +134,6 @@ density = note_count / slot_count
 
 上限は以下の環境変数で正の整数へ上書きできます。
 
-- `POLYPHONIC_MAX_FUTURE_STEPS`
 - `POLYPHONIC_MAX_STREAMS_PER_STEP`
 - `POLYPHONIC_MAX_INITIAL_CONTEXT_STEPS`
 - `POLYPHONIC_MAX_NOTES_PER_STREAM`
