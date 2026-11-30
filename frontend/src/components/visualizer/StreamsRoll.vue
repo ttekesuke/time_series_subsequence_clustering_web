@@ -457,10 +457,15 @@ defineExpose({ scrollWrapper, redraw: draw, scrollToStep })
 }
 
 .scroll-wrapper {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  /* Rolls only need horizontal scrolling. A vertical scrollbar changes
+     clientWidth, which feeds back into the shared step-width calculation
+     and can make the scrollbar repeatedly appear and disappear. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
 }
 
 .canvas-space {
