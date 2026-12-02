@@ -1,0 +1,21 @@
+# 生成をGitHub Actionsに渡す（dispatch_generate_polyphonic）
+
+`POST /api/web/time_series/dispatch_generate_polyphonic`
+
+ローカル生成と同じ generate_polyphonic。任意の job_id を相関IDとして使う。
+
+1. 歌声無効時の関連設定を外して検証し、job_idを補う。
+2. JSONをgzip後Base64化し、request_id・params_b64をworkflow_dispatchに送る。
+3. run URLが直接得られない場合はref・イベント・作成時刻で最大8回照会する。
+
+**受け取るもの**　ok、request_id、run_html_url、workflow_page_url、入力サイズなど。楽曲はrunのartifactに出る。
+
+**境界条件**　圧縮後も上限超過なら送信前にok=false。時刻による候補照合のため同時刻のdispatchは一意とは限らない。
+
+## 実装・検証の参照先
+
+- [routes.jl](../../../routes.jl)
+- [src/controllers/time_series/github_dispatch.jl](../../../src/controllers/time_series/github_dispatch.jl)
+- [frontend/src/composables/generationApi.ts](../../../frontend/src/composables/generationApi.ts)
+
+[actions](../domains/actions.md) · [AI向け](../../ai/actions/dispatch_generate_polyphonic.md) · [目次](../README.md)

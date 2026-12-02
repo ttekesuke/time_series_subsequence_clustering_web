@@ -8,6 +8,8 @@
 - Frontend: **Vue 3 + Vite + Vuetify**
 - Production: **Nginx (static + reverse proxy) + Genie**
 
+実装ガイドは[人間向けの目次](docs/human/README.md)と[AI向けの目次](docs/ai/README.md)から参照できます。歌声の生成と合成は[VOICEVOXの処理](docs/human/domains/voice.md)にまとめています。
+
 ---
 
 ## Production InfluxDB Cloud
