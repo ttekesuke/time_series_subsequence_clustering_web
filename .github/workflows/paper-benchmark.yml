@@ -17,6 +17,7 @@ jobs:
       - run: julia --startup-file=no --threads=1 paper/benchmark/long_variants.jl "$RUNNER_TEMP/paper-result"
       - run: julia --startup-file=no --threads=1 paper/benchmark/musical_structure.jl "$RUNNER_TEMP/paper-result"
       - run: julia --startup-file=no --threads=1 paper/benchmark/registration.jl "$RUNNER_TEMP/paper-result"
+      - run: julia --startup-file=no --threads=1 paper/benchmark/prefix_branches.jl "$RUNNER_TEMP/paper-result"
       - uses: actions/upload-artifact@v4
         with:
           name: paper-${{ github.run_id }}-${{ github.run_attempt }}
