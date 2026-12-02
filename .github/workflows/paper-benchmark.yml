@@ -12,6 +12,7 @@ jobs:
         with:
           version: '1.11.6'
       - run: julia --startup-file=no --threads=1 paper/benchmark/run.jl "$RUNNER_TEMP/paper-result"
+      - run: julia --startup-file=no --threads=1 paper/benchmark/unknown_lengths.jl "$RUNNER_TEMP/paper-result"
       - uses: actions/upload-artifact@v4
         with:
           name: paper-${{ github.run_id }}-${{ github.run_attempt }}

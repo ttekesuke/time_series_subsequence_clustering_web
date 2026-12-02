@@ -4,14 +4,14 @@ include("../../src/polyphonic/polyphonic_cluster_manager.jl")
 const PCM = PolyphonicClusterManager
 const PairHit = Tuple{Int,Int,Int} # window length, two zero-based starts
 const WIDTHS = (4, 8)
-function clustered(x, ratio)
+function clustered(x, ratio, widths=WIDTHS)
     m = PCM.Manager([Float64[v] for v in x], ratio, 2, true;
         scale_mode=:contextual_global_halves, contextual_min_width=1.0)
     PCM.process_data!(m)
     hits = Set{PairHit}()
     for row in PCM.clusters_to_timeline(m)
         w = row["window_size"]
-        w in WIDTHS || continue
+        w in widths || continue
         starts = sort(row["indices"])
         for i in eachindex(starts), j in i+1:length(starts)
             starts[j]-starts[i] >= w && push!(hits,(w,starts[i],starts[j]))
@@ -21,9 +21,9 @@ function clustered(x, ratio)
 end
 
 # Exhaustive fixed-window radius search on raw RMS distance.
-function radius(x, tolerance)
+function radius(x, tolerance, widths=WIDTHS)
     hits = Set{PairHit}()
-    for w in WIDTHS, i in 1:length(x)-w+1, j in i+w:length(x)-w+1
+    for w in widths, i in 1:length(x)-w+1, j in i+w:length(x)-w+1
         d2 = sum(k -> abs2(x[i+k]-x[j+k]), 0:w-1)
         d2 <= w*tolerance^2 && push!(hits,(w,i-1,j-1))
     end
@@ -32,9 +32,9 @@ end
 
 # Exact fixed-window self-join, brute-force z-normalized matrix profile.
 # Return nearest non-overlapping neighbor per window; earliest start breaks ties.
-function profile(x)
+function profile(x, widths=WIDTHS)
     hits = Set{PairHit}()
-    for w in WIDTHS
+    for w in widths
         windows = [Float64.(x[i:i+w-1]) for i in 1:length(x)-w+1]
         for v in windows
             v .-= sum(v)/w
@@ -78,6 +78,7 @@ function run(out)
     mkpath(out)
     methods = ["clusters_0" => x->clustered(x,0.0),
                "clusters_002" => x->clustered(x,0.02),
+               "clusters_01" => x->clustered(x,0.1),
                "radius_1" => x->radius(x,1.0), "profile_1nn" => profile]
     # Validate flat windows, exclusion zone, endpoints and nested planted labels.
     @assert profile(fill(1,8)) == Set([(4,0,4)])
@@ -112,4 +113,4 @@ function run(out)
             "run_id"=>get(ENV,"GITHUB_RUN_ID","local"),"attempt"=>get(ENV,"GITHUB_RUN_ATTEMPT","local")))
     end
 end
-run(only(ARGS))
+abspath(PROGRAM_FILE) == (@__FILE__) && run(only(ARGS))
