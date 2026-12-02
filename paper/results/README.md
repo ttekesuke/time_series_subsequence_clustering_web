@@ -10,3 +10,5 @@ ZIP の中身を paper/results/<run-id>-<attempt>/ に展開し、CSV と TOML �
 更新時間と保持量は前者、各反復ペアの検出遅延は後者を参照する。
 
 実験4を含むartifactでは long_variant_updates.csv と long_variant_detection.csv から、長い変奏の逐次検出結果を参照できる。
+
+実験5を含むartifactでは musical_structure_updates.csv と musical_structure_detection.csv から、伴奏・主題・動機の同時検出と更新負荷を参照できる。
