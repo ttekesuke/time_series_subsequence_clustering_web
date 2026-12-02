@@ -1,0 +1,7 @@
+julia = "1.11.6"
+threads = 1
+cpu = "znver4"
+kernel = "Linux"
+commit = "8595483a3774561f533d615745192f1d2b332b74"
+run_id = "46911883228"
+attempt = "1"
