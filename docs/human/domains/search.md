@@ -28,6 +28,8 @@ query_pointsは[音高,音量]の時系列。オクターブ不変検索では�
 
 検索スコアは最長一致の長さそのものではない。実装は窓長ごとの一致件数を数え、窓長の降順に件数だけを並べ、その列を辞書順で比較する。従来InfluxQLの系列列挙には作曲者Rachmaninoffを条件に含む箇所があるため、DB全体の件数と対象件数は一致しない場合がある。
 
+単声と通常のnote/vol検索では、系列ごとにクエリ側のmanagerへ点を一時追加し、結果を取り出してからjournalで状態を復元する。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/influx_config.jl](../../../src/controllers/time_series/influx_config.jl)

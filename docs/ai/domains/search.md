@@ -16,6 +16,8 @@ DBは楽曲の検索対象を保持する。通常の解析・作曲で生成し
 
 `_match_score` → Vector{Int}（windowSize降順に並べた件数）。`source_index` は元の系列、`clustersPerSeries` のキーはソート後の0始まり。Cloudのv1互換経路ではHTTP成功時もJSON本文を検査。database not foundでは設定があればDBRP作成を試し、再試行は1回。
 
+単声と通常のnote/vol検索では、系列ごとにクエリ側のmanagerへ点を一時追加し、結果を取り出してからjournalで状態を復元する。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/influx_config.jl](../../../src/controllers/time_series/influx_config.jl)

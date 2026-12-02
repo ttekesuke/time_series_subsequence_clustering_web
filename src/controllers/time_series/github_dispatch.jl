@@ -45,10 +45,11 @@ function _gzip_base64encode(payload::AbstractString)::String
   return base64encode(compressed)
 end
 
-function _find_new_run_after(obj, dispatched_at_utc::DateTime)
+function _find_new_run_after(obj, dispatched_at_utc::DateTime, request_id::AbstractString)
   obj === nothing && return nothing
   runs = get(obj, "workflow_runs", Any[])
   for r in runs
+    get(r, "display_title", "") == "polyphonic-$(request_id)" || continue
     created = get(r, "created_at", "")
     isempty(created) && continue
     created_dt = try
@@ -85,8 +86,9 @@ function dispatch_generate_polyphonic()
 
   _validate_generate_polyphonic_request!(gp_dict)
 
-  request_id = string(get(gp_dict, "job_id", uuid4()))
-  gp_dict["job_id"] = request_id
+  # Always use a fresh run identifier, including when a saved request is replayed.
+  request_id = string(uuid4())
+  get!(gp_dict, "job_id", request_id)
   payload_dict["generate_polyphonic"] = gp_dict
 
   workflow = _env_required("GITHUB_WORKFLOW")
@@ -133,8 +135,13 @@ function dispatch_generate_polyphonic()
 
   if html_url === nothing
     for _ in 1:8
-      obj = _github_list_workflow_runs(workflow=workflow, ref=ref, per_page=Config.GITHUB_WORKFLOW_RUNS_PER_PAGE)
-      r = _find_new_run_after(obj, dispatched_at)
+      obj = try
+        _github_list_workflow_runs(workflow=workflow, ref=ref, per_page=Config.GITHUB_WORKFLOW_RUNS_PER_PAGE)
+      catch err
+        @warn "Could not look up dispatched workflow run" exception=err
+        break
+      end
+      r = _find_new_run_after(obj, dispatched_at, request_id)
       if r !== nothing
         run_id = get(r, "id", run_id)
         html_url = get(r, "html_url", html_url)

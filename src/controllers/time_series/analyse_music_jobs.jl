@@ -18,6 +18,48 @@ function _analyse_music_job_limit()::Int
   return max(raw === nothing ? 1 : raw, 1)
 end
 
+const _ANALYSE_MUSIC_ACTIVE_STATES = ("queued", "running")
+const _ANALYSE_MUSIC_LAST_SWEEP = Ref(("", -Inf))
+
+function _analyse_music_retention_seconds()
+  raw = tryparse(Int, get(ENV, "ANALYSE_MUSIC_JOB_RETENTION_SECONDS", "86400"))
+  return max(something(raw, 86400), 1)
+end
+
+function _analyse_music_job_expired(job, now_utc=now(UTC))
+  completed = tryparse(DateTime, string(get(job, "completedAt", "")))
+  return completed !== nothing &&
+    Dates.value(now_utc - completed) / 1000 >= _analyse_music_retention_seconds()
+end
+
+# Called under the job lock, which also protects result reads.
+function _sweep_analyse_music_jobs!()
+  root = _analyse_music_job_root()
+  now_seconds = time()
+  last_root, last_sweep = _ANALYSE_MUSIC_LAST_SWEEP[]
+  now_seconds - last_sweep < 60 && root == last_root && return
+  _ANALYSE_MUSIC_LAST_SWEEP[] = (root, now_seconds)
+  isdir(root) || return
+  now_utc = now(UTC)
+  for id in readdir(root)
+    haskey(_ANALYSE_MUSIC_JOBS, id) && continue
+    occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", id) || continue
+    dir = joinpath(root, id)
+    path = joinpath(dir, "metadata.json")
+    (islink(dir) || !isfile(path)) && continue
+    try
+      job = JSON3.read(read(path, String))
+      if get(job, "status", "") in _ANALYSE_MUSIC_ACTIVE_STATES
+        _load_persisted_analyse_music_job(id)
+      elseif _analyse_music_job_expired(job, now_utc)
+        rm(dir; recursive=true)
+      end
+    catch err
+      @warn "Could not maintain MusicAnalyse job" job_id=id exception=err
+    end
+  end
+end
+
 function _analyse_music_job_id(raw)::String
   id = lowercase(strip(string(raw)))
   occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", id) ||
@@ -105,6 +147,7 @@ function _update_analyse_music_job!(id::AbstractString; values...)::Dict{String,
     rss = _current_rss_bytes()
     job["peakRssBytes"] = max(_parse_int(get(job, "peakRssBytes", 0)), rss)
     _persist_analyse_music_job!(job)
+    get(job, "status", "") in _ANALYSE_MUSIC_ACTIVE_STATES || delete!(_ANALYSE_MUSIC_JOBS, safe_id)
     return _analyse_music_job_public(job)
   end
 end
@@ -152,11 +195,16 @@ end
 
 function _analyse_music_job_status(id::AbstractString)::Dict{String,Any}
   safe_id = _analyse_music_job_id(id)
-  in_memory = lock(_ANALYSE_MUSIC_JOB_LOCK) do
+  return lock(_ANALYSE_MUSIC_JOB_LOCK) do
+    _sweep_analyse_music_jobs!()
     job = get(_ANALYSE_MUSIC_JOBS, safe_id, nothing)
-    job === nothing ? nothing : _analyse_music_job_public(job)
+    job === nothing || return _analyse_music_job_public(job)
+    persisted = _load_persisted_analyse_music_job(safe_id)
+    _analyse_music_job_expired(persisted) && throw(
+      AnalyseMusicRequestError("job_not_found", "MusicAnalyse job was not found."),
+    )
+    return persisted
   end
-  return in_memory === nothing ? _load_persisted_analyse_music_job(safe_id) : in_memory
 end
 
 function _run_analyse_music_job!(id::String, request_params)::Nothing
@@ -262,16 +310,13 @@ function _create_analyse_music_job!(request_params)::Dict{String,Any}
   )
 
   lock(_ANALYSE_MUSIC_JOB_LOCK) do
-    active = count(
-      candidate -> string(get(candidate, "status", "")) in ("queued", "running"),
-      values(_ANALYSE_MUSIC_JOBS),
-    )
-    active < _analyse_music_job_limit() || throw(AnalyseMusicRequestError(
+    _sweep_analyse_music_jobs!()
+    length(_ANALYSE_MUSIC_JOBS) < _analyse_music_job_limit() || throw(AnalyseMusicRequestError(
       "too_many_jobs",
       "The maximum number of concurrent MusicAnalyse jobs is already running.",
     ))
-    _ANALYSE_MUSIC_JOBS[id] = job
     _persist_analyse_music_job!(job)
+    _ANALYSE_MUSIC_JOBS[id] = job
   end
 
   @async _run_analyse_music_job!(id, deepcopy(request_params))
@@ -297,29 +342,27 @@ end
 
 function analyse_music_job_cancel()
   id = _analyse_music_job_request_id()
-  status = _analyse_music_job_status(id)
-  current = string(get(status, "status", ""))
-  current in ("completed", "failed", "cancelled", "interrupted") && return status
-  return _update_analyse_music_job!(id; cancelRequested=true, phase="cancelling")
+  return lock(_ANALYSE_MUSIC_JOB_LOCK) do
+    status = _analyse_music_job_status(id)
+    status["status"] in _ANALYSE_MUSIC_ACTIVE_STATES || return status
+    return _update_analyse_music_job!(id; cancelRequested=true, phase="cancelling")
+  end
 end
 
 function analyse_music_job_result_response()
   id = _analyse_music_job_request_id()
-  status = _analyse_music_job_status(id)
-  string(get(status, "status", "")) == "completed" || throw(
-    AnalyseMusicRequestError(
-      "job_not_ready",
-      "MusicAnalyse job result is not ready.",
-    ),
-  )
-  path = _analyse_music_job_result_path(id)
-  isfile(path) || throw(AnalyseMusicRequestError(
-    "job_result_missing",
-    "MusicAnalyse job completed but its result file is missing.",
-  ))
-
   started = time()
-  body = read(path)
+  body = lock(_ANALYSE_MUSIC_JOB_LOCK) do
+    status = _analyse_music_job_status(id)
+    status["status"] == "completed" || throw(
+      AnalyseMusicRequestError("job_not_ready", "MusicAnalyse job result is not ready."),
+    )
+    path = _analyse_music_job_result_path(id)
+    isfile(path) || throw(
+      AnalyseMusicRequestError("job_result_missing", "MusicAnalyse job completed but its result file is missing."),
+    )
+    return read(path)
+  end
   read_s = time() - started
   return HTTP.Response(
     200,

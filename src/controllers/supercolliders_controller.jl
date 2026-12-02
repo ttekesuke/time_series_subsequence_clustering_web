@@ -377,43 +377,6 @@ end
 _parse_float(x) = x isa Real ? float(x) : (x === nothing ? 0.0 : parse(Float64, string(x)))
 _parse_int(x) = x isa Integer ? Int(x) : (x === nothing ? 0 : parse(Int, string(x)))
 
-function _normalize_bpm_value(raw; fallback=Config.POLYPHONIC_BPM)::Float64
-  bpm = try
-    _parse_float(raw)
-  catch
-    float(fallback)
-  end
-  return Config.sanitize_bpm(bpm)
-end
-
-function _normalize_bpm_series(raw, expected_len::Int; fallback=Config.POLYPHONIC_BPM, align_tail::Bool=false)::Vector{Float64}
-  target_len = max(expected_len, 1)
-  source = raw isa AbstractVector ? collect(raw) : (raw === nothing ? Any[] : Any[raw])
-
-  normalized = Float64[]
-  for item in source
-    push!(normalized, _normalize_bpm_value(item; fallback=fallback))
-  end
-
-  isempty(normalized) && return fill(_normalize_bpm_value(fallback; fallback=fallback), target_len)
-
-  if length(normalized) >= target_len
-    start_idx = align_tail ? (length(normalized) - target_len + 1) : 1
-    return normalized[start_idx:(start_idx + target_len - 1)]
-  end
-
-  fallback_bpm = normalized[end]
-  out = copy(normalized)
-  while length(out) < target_len
-    push!(out, fallback_bpm)
-  end
-  return out
-end
-
-function _step_durations_from_bpm_series(bpm_series::AbstractVector{<:Real})::Vector{Float64}
-  return [Config.step_duration_from_bpm(float(bpm)) for bpm in bpm_series]
-end
-
 function _combine_bpm_series(initial_raw, future_raw, expected_len::Int; fallback=Config.POLYPHONIC_BPM)::Union{Nothing,Vector{Float64}}
   if initial_raw === nothing && future_raw === nothing
     return nothing
@@ -422,9 +385,9 @@ function _combine_bpm_series(initial_raw, future_raw, expected_len::Int; fallbac
   initial_len = initial_raw isa AbstractVector ? length(initial_raw) : (initial_raw === nothing ? 0 : 1)
   future_len = future_raw isa AbstractVector ? length(future_raw) : (future_raw === nothing ? 0 : 1)
 
-  initial_series = initial_len > 0 ? _normalize_bpm_series(initial_raw, initial_len; fallback=fallback) : Float64[]
-  future_series = future_len > 0 ? _normalize_bpm_series(future_raw, future_len; fallback=fallback) : Float64[]
-  return _normalize_bpm_series(vcat(initial_series, future_series), expected_len; fallback=fallback, align_tail=true)
+  initial_series = initial_len > 0 ? Config.normalize_bpm_series(initial_raw, initial_len; fallback=fallback, render_input=true) : Float64[]
+  future_series = future_len > 0 ? Config.normalize_bpm_series(future_raw, future_len; fallback=fallback, render_input=true) : Float64[]
+  return Config.normalize_bpm_series(vcat(initial_series, future_series), expected_len; fallback=fallback, align_tail=true, render_input=true)
 end
 
 const _RENDER_ROOT = Ref{String}("")
@@ -736,20 +699,20 @@ function render_polyphonic()
   if raw_bpm_series === nothing
     raw_bpm_series = get(gp, "future_bpm", get(gp, "bpm_series", nothing))
   end
-  bpm = _normalize_bpm_value(raw_bpm === nothing ? Config.POLYPHONIC_BPM : raw_bpm)
+  bpm = Config.normalize_bpm_value(raw_bpm, Config.POLYPHONIC_BPM; render_input=true)
   step_count = length(time_series_any)
   combined_bpm_series = _combine_bpm_series(get(payload, "initial_context_bpm", nothing), get(payload, "future_bpm", nothing), step_count; fallback=bpm)
   if combined_bpm_series === nothing
     combined_bpm_series = _combine_bpm_series(get(gp, "initial_context_bpm", nothing), get(gp, "future_bpm", nothing), step_count; fallback=bpm)
   end
   bpm_series = if raw_bpm_series !== nothing
-    _normalize_bpm_series(raw_bpm_series, step_count; fallback=bpm, align_tail=true)
+    Config.normalize_bpm_series(raw_bpm_series, step_count; fallback=bpm, align_tail=true, render_input=true)
   elseif combined_bpm_series !== nothing
     combined_bpm_series
   else
-    _normalize_bpm_series(nothing, step_count; fallback=bpm, align_tail=true)
+    Config.normalize_bpm_series(nothing, step_count; fallback=bpm, align_tail=true, render_input=true)
   end
-  step_durations = _step_durations_from_bpm_series(bpm_series)
+  step_durations = Config.step_durations_from_bpm_series(bpm_series)
   raw_tail_pad_seconds = get(payload, "tail_pad_seconds", get(gp, "tail_pad_seconds", Config.SC_DEFAULT_TAIL_PAD_SECONDS))
   tail_pad_seconds = clamp(_parse_float(raw_tail_pad_seconds), Config.UNIT_MIN, Config.SC_MAX_TAIL_PAD_SECONDS)
   return_audio_base64 = get(payload, "return_audio_base64", true) != false

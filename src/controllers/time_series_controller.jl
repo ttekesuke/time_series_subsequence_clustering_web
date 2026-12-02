@@ -18,6 +18,7 @@ import ..MultiStreamManager
 import ..DissonanceStmManager
 import ..VoiceTokenGeneration
 import ..MusicAnalysis
+import ..MusicXmlEvents
 
 const _POLYPHONIC_DIMENSION_CONTRACT_PATH = normpath(joinpath(
   @__DIR__, "..", "..", "config", "polyphonic_dimensions.json",

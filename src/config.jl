@@ -204,6 +204,30 @@ function sanitize_bpm(bpm)::Float64
   return (isfinite(b) && b >= POLYPHONIC_BPM_MIN) ? b : POLYPHONIC_BPM
 end
 
+function normalize_bpm_value(raw, fallback; render_input::Bool=false)::Float64
+  source = raw === nothing ? (render_input ? 0.0 : fallback) : raw
+  bpm = if source isa Real
+    float(source)
+  elseif render_input
+    something(tryparse(Float64, string(source)), float(fallback))
+  else
+    parse(Float64, string(source))
+  end
+  return sanitize_bpm(bpm)
+end
+
+function normalize_bpm_series(raw, expected_len::Int; fallback=POLYPHONIC_BPM,
+                              align_tail::Bool=false, render_input::Bool=false)
+  source = raw isa AbstractVector ? raw : (raw === nothing ? () : (raw,))
+  n = max(expected_len, 1)
+  isempty(source) && return fill(sanitize_bpm(fallback), n)
+  offset = align_tail ? max(length(source) - n, 0) : 0
+  return Float64[normalize_bpm_value(source[min(offset + i, length(source))], fallback;
+    render_input=render_input) for i in 1:n]
+end
+
+step_durations_from_bpm_series(series) = Float64[step_duration_from_bpm(bpm) for bpm in series]
+
 function step_duration_from_bpm(bpm)::Float64
   return SECONDS_PER_MINUTE / sanitize_bpm(bpm)
 end
