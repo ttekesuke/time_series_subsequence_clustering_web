@@ -1,6 +1,6 @@
 # 可変長反復の逐次延長とクラスタ構造化
 
-[English paper (PDF): Retaining Nested Motifs in Online Musical Sequences](motif-discovery.pdf) · [LaTeX source](motif-discovery.tex)
+[English paper (PDF): Exact-Width Retrieval of Repeated Motifs in Online Musical Sequences](motif-discovery.pdf) · [LaTeX source](motif-discovery.tex)
 
 [先行研究と研究課題](related-work.md) ／ [実験結果の保存方法](results/README.md)
 
@@ -72,3 +72,5 @@ unknown_lengths.csv の hit は指定した二つの開始位置が同じ長さ�
 実曲の確認にはモーツァルト K.545 第1楽章の第1〜4小節と第42〜45小節を使う。16分音符の格子に保持音を展開し、休符と抜粋間の区切りには予約値32を用いる。途中の小節は省略し、2区間の間に16点の区切りを挿む。トリルは譜面の主音を使う。戻りはハ長調からヘ長調への移調なので、原音高の入力と、戻り側を手動で5半音下げた入力を別々に測る。後者は調を既知とした確認であり、未知の調や音源からの声部分離は評価しない。実曲の採点は主題の戻りと各抜粋冒頭の伴奏区間に限る。
 
 実曲の音高・音価は Alejandro Sierra の [Mutopia 版（2013-09-01-998）](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=998) に基づく。実験コード内の当該譜例の転記は同じ [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) で提供する。
+
+実験6は registration.jl で3主題長×12シードの登録幅、直接RMS、所属、伴奏候補数と代表列の診断を出力する。ローカル結果は results/registration-local/ に収録した。

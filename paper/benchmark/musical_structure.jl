@@ -101,9 +101,8 @@ function periodic_runs(groups)
     return runs
 end
 
-function musical_fixture(seed, with_bass)
+function musical_fixture(seed, with_bass; width=(23, 51, 83)[seed])
     rng = MersenneTwister(seed)
-    width = (23, 51, 83)[seed]
     bass = rand(rng, 32:59, 256)
     melody = rand(rng, 60:96, length(bass))
     theme = rand(rng, 62:93, width)

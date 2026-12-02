@@ -1,22 +1,22 @@
 \documentclass[10pt]{article}
 \usepackage[margin=0.91in]{geometry}
 \usepackage{graphicx,booktabs,amsmath,hyperref}
-\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,pdftitle={Retaining Nested Motifs in Online Musical Sequences}}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,pdftitle={Exact-Width Retrieval of Repeated Motifs in Online Musical Sequences}}
 \setlength{\parskip}{4pt}
 \setlength{\parindent}{0pt}
-\title{Retaining Nested Motifs in Online Musical Sequences}
+\title{Exact-Width Retrieval of Repeated Motifs in Online Musical Sequences}
 \author{Takuya Shimizu \\ Independent Researcher}
 \date{}
 \begin{document}
 \maketitle
 \begin{abstract}
-A phrase can recur as part of a returning theme and later appear on its own. A detector that reports the longest acceptable match at each arrival may assign different boundaries to these occurrences. We compare incremental subsequence clustering, exhaustive variable-length matching with occurrence grouping, and a longest-only registration rule. All three process notes in arrival order without a prescribed maximum motif length. On three synthetic two-voice sequences, the first two methods recovered all six annotated links between an embedded motif and its independent occurrence. Longest-only registration recovered four. On the same input, median run-level 95th-percentile update times were 0.868, 0.128 and 0.019 ms, respectively. A second experiment on themes of 129 and 257 notes shows that incremental extension is sensitive to the location of a pitch change. A score excerpt illustrates a further limitation of absolute-pitch matching under transposition. The results identify a measurable benefit of retaining multiple lengths and quantify the cost of obtaining it in these implementations.
+A phrase can recur as part of a returning theme and later appear on its own. A detector that reports the longest acceptable match at each arrival may assign different boundaries to these occurrences. We compare incremental subsequence clustering, exhaustive variable-length matching with occurrence grouping, and a longest-only registration rule. All three process notes in arrival order without a prescribed maximum motif length. On three synthetic two-voice sequences, the first two methods recovered all six annotated links between an embedded motif and its independent occurrence. Longest-only registration recovered four. For links between the two embedded copies, all-length registration recovered three of three and longest-only registration recovered none. Across twelve paired seeds at each of three theme lengths, the corresponding embedded-link counts were 36/36 and 0/36. Both rules tested the same windows against the same threshold. On the same input, median run-level 95th-percentile update times were 0.868, 0.128 and 0.019 ms, respectively. A second experiment on themes of 129 and 257 notes shows that incremental extension is sensitive to the location of a pitch change. A score excerpt illustrates a further limitation of absolute-pitch matching under transposition. The results identify a measurable benefit of retaining multiple lengths and quantify the cost of obtaining it in these implementations.
 \end{abstract}
 
 \section{Introduction}
 Consider a theme whose fifth through tenth notes reappear later as a six-note phrase. If the two preceding notes at the later occurrence also fall within the distance threshold, a detector can report an eight-note match. That answer is consistent with the threshold, yet a query for the six-note phrase can fail. Both the accepted distance and the decision about which matching lengths to register determine what a listener or a downstream program can retrieve.
 
-We study this boundary problem in symbolic streams with a repeated accompaniment and a returning melody. Our first question is whether a detector can retain the accompaniment, the full theme and the links between shorter occurrences without receiving their lengths. Our second is how much work it takes to preserve those links as each observation arrives. We compare two ways to construct occurrence groups and vary the registration rule within the exhaustive method. This last comparison holds the distance test fixed, isolating the effect of retaining shorter matches.
+Our outcome is exact-width retrieval: two annotated starts must share a group at the requested width. Nesting describes the placement of a short motif within a theme; the query does not test a parent--child edge. We study this boundary problem in symbolic streams with a repeated accompaniment and a returning melody. Our first question is whether a detector can retain the accompaniment, the full theme and the links between shorter occurrences without receiving their lengths. Our second is how much work it takes to preserve those links as each observation arrives. We compare two ways to construct occurrence groups and vary the registration rule within the exhaustive method. This last comparison holds the distance test fixed, isolating the effect of retaining shorter matches.
 
 \section{Related work}
 Matrix profiles summarize nearest-neighbor distances for subsequences. VALMOD searches a specified range of motif lengths and reuses distance information across lengths [1]. Its objective motivates a distinction between finding a close pair at an unknown length and retaining several nested lengths at the same alignment. LoCoMotif groups occurrences while accommodating time warping [2]. Our distance function aligns notes at equal offsets, so the experiments address pitch variation and nesting at a common time scale. The MIREX repeated-themes task distinguishes establishing a pattern from recovering its occurrences [3]. We adopt the narrower question of whether specified occurrences remain linked at their annotated length. This makes the boundary failure observable even when a longer accepted match covers both locations.
@@ -77,12 +77,18 @@ Embedded motif to embedded motif & 3/3 & 3/3 & 0/3\\
 Embedded motif to isolated motif & 6/6 & 6/6 & 4/6\\\bottomrule
 \end{tabular}
 \end{center}
+\begin{center}
+\includegraphics[width=.92\linewidth]{figures/registration.png}\\
+\small\textbf{Figure 1.} Two occurrences aligned at their right endpoints. Numbers identify positions in the identical six-note suffix. Letters denote context pitches. When the eight-note windows also satisfy the threshold, the longest-only rule registers the eight-note pair at this lag. A six-note group query then needs another registration path.
+\end{center}
+For the three original embedded-to-embedded misses, the longest passing width was ten in every case: the preceding four theme notes matched as well. All six-note annotated pairs had direct RMS zero, including the missed pairs. Direct RMS for the full theme was $3/\sqrt{w}$; bass cycles matched exactly. A successful probe guarantees shared group membership at the requested width. It does not establish that a direct edge between these starts was registered.
+
 Both full-retention methods recovered every annotated occurrence link at the instant the later occurrence ended. The longest-only rule lost both isolated links on the 83-note fixture, where an eight-note window qualified at the alignment of the six-note motif. On the 51-note fixture it registered a 53-note match at the annotated theme boundary. In both cases a longer window absorbed preceding context. Each bass condition contains the same upper voice by construction, and upper-voice decisions agree across the paired conditions.
 
 \newpage
 \begin{center}
 \includegraphics[width=.94\linewidth]{figures/music-latency.png}\\
-\small\textbf{Figure 1.} Update latency on the paired 256-step sequences. Bars show the median run-level p95 in milliseconds for both voices combined. Lower is faster.
+\small\textbf{Figure 2.} Update latency on the paired 256-step sequences. Bars show the median run-level p95 in milliseconds for both voices combined. Lower is faster.
 \end{center}
 With periodic bass, incremental clustering took 0.868 ms per update at p95, versus 0.128 ms for exhaustive grouping and 0.019 ms for longest-only registration. Under random bass, the corresponding values were 0.238, 0.022 and 0.016 ms. Periodic input can sustain many extensions at different starts. Final retained state with periodic bass was 1.81, 0.90 and 0.34 MiB respectively (median Julia object size). All three methods produced a median of 510 bass-run candidates, including alternate phases and multiples of the annotated period. Recovering both target runs leaves a substantial selection problem for a user-facing system.
 
@@ -99,6 +105,21 @@ Every pitch $+12$ & 0/4 & 0/4 & 0/4\\\bottomrule
 \end{center}
 For a single change of 12 units, the full-window RMS distance is $12/\sqrt{w}$ regardless of position. At the two-note seed the same change gives $12/\sqrt{2}$, exceeding both thresholds. Once a prefix is rejected, extensions from that start can be lost. The cluster method nevertheless recovered the unchanged suffix in all four head-change fixtures at each positive tolerance. At width 257 and tolerance two, p95 was 3.194 ms for clusters and 0.086 ms for exhaustive pair counting.
 
+\textbf{Crossed seed experiment.} We repeated all three methods on the Cartesian product of theme lengths 23, 51 and 83 and seeds 1 through 12, including the three original fixtures. For each seed the background and the first six-note motif context are shared across lengths. The scored bass targets are the period-four runs on zero-based half-open intervals $[8,96)$ and $[112,240)$. Each run must match the period and both boundaries. Every method recovered both targets on every fixture. The median number of additional candidate triples per fixture was 508 for each method. This counts competing outputs, including phase shifts and harmonically related periods; their musical validity was not independently annotated.
+
+\begin{center}
+\textbf{Table 3.} Longest-only retrieval across paired seeds. The other two methods reached the denominator in every cell. Outside links share the same isolated occurrence within each fixture.\\[3pt]
+\begin{tabular}{rrrr}\toprule
+Theme length & Full theme & Embedded link & Outside links\\\midrule
+23 & 9/12 & 0/12 & 16/24\\
+51 & 6/12 & 0/12 & 16/24\\
+83 & 3/12 & 0/12 & 16/24\\\bottomrule
+\end{tabular}
+\end{center}
+The outside-link counts stayed constant across lengths under paired contexts. Full-theme retrieval declined across these fixtures. With RMS scoring, a long matching suffix can dilute the contribution of a few preceding pitches, allowing an extension beyond the annotated start. The accompanying data record direct RMS, longest qualifying width at the same lag and first shared-group detection for every annotated melody pair.
+
+\textbf{Tracing representative assignment.} In the 257-note fixture with seed 2 and a three-semitone head change, the first two-note windows at starts 8 and 538 had direct RMS 2.121. At arrival 540 the representative of the earlier occurrence's group (ID 12) lay 4.550 units from the new window. Another representative (ID 223) lay 1.809 units away. The nearest-representative rule assigned the new start to this latter group at tolerance four. The two starts thus diverged at width two despite passing the direct test, and never shared a group along the subsequent extensions. The width-257 latency comparison above times exhaustive pair counting; Figure 2 times exhaustive matching with group construction.
+
 \textbf{Score excerpt.} We encoded measures 1--4 and 42--45 of Mozart's K.545/I on a sixteenth-note grid using the Mutopia score [4], with sustained pitches expanded and ornaments reduced to the principal note. The excerpts were separated by 16 rest frames. All methods recovered the two annotated opening bass runs. In absolute pitch, none linked the full theme across its return in F major. Lowering the return by five semitones using the known key yielded immediate detection for all three methods. This case tests a supplied transposition and known voices on two excerpts of one score.
 
 \newpage
@@ -107,12 +128,12 @@ At arrival $t$, exhaustive search tests $\sum_{w=2}^{\lfloor t/2\rfloor}(t-2w+1)
 
 Incremental clustering has a different cost structure. The active widths, eligible parent starts, child representatives and periodic compression determine work at a given arrival. A repeated theme creates matching suffixes starting at many offsets, even when the surrounding stream is random. Cached member distances reduce arithmetic per extension, while traversals, representative updates and copying still cost time. Compression visits stored nodes periodically. The measurements establish neither an input-independent latency guarantee nor a tight worst-case upper bound for this implementation.
 
-The three synthetic pieces pair each theme length with one seed. The six isolated links share three data-generating instances, so their recovery counts cannot support population-level significance claims. The experiment scores prescribed boundaries, whereas a musically acceptable analysis could include an eight-note phrase around a six-note motif. The two queries serve different retrieval needs. Voice labels are given and the bass and melody are processed independently. Joint recovery therefore establishes coexistence in the output under known voice separation. Generalization to mixed audio, unknown voices, expressive timing and unlabelled scores requires further evidence. Group-level precision, ranking and the fidelity of parent--child links also remain open.
+The original latency experiment pairs each theme length with one seed. The crossed experiment expands the retrieval analysis using shared backgrounds across lengths. The six isolated links share three data-generating instances, so their recovery counts cannot support population-level significance claims. The experiment scores prescribed boundaries, whereas a musically acceptable analysis could include an eight-note phrase around a six-note motif. The two queries serve different retrieval needs. Voice labels are given and the bass and melody are processed independently. Joint recovery therefore establishes coexistence in the output under known voice separation. Generalization to mixed audio, unknown voices, expressive timing and unlabelled scores requires further evidence. Group-level precision, ranking and the fidelity of parent--child links also remain open.
 
 \section{Conclusion}
 Retaining matches at more than one length preserved links from a theme's interior to a separate occurrence of the same motif. Both incremental clustering and exhaustive grouping achieved this on the annotated streams. Exhaustive grouping had lower latency, and the cheaper longest-only rule lost links at the requested boundaries. A practical objective for online motif indexing is to compact periodic accompaniment while preserving access to shorter occurrences that acquire independent support elsewhere in a piece.
 
-\textbf{Reproducibility.} Benchmark source, fixture definitions and manual workflow are at commit \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/f8c394d640ac0cd8e17ceac83414d994be695014/paper/benchmark}{\texttt{f8c394d}}. Tables and Figure 1 use \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/46928746382}{Actions run 46928746382, attempt 1}. Run \texttt{musical\_structure.jl} and \texttt{long\_variants.jl} with an output directory, one Julia thread and startup files disabled.
+\textbf{Reproducibility.} Benchmark source, fixture definitions and manual workflow are at commit \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/f8c394d640ac0cd8e17ceac83414d994be695014/paper/benchmark}{\texttt{f8c394d}}. Tables 1--2 and Figure 2 use \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/46928746382}{Actions run 46928746382, attempt 1}. Table 3 and the representative trace were computed locally with Julia 1.11.6, one thread, using \texttt{registration.jl}. Run \texttt{musical\_structure.jl} and \texttt{long\_variants.jl} with an output directory, one Julia thread and startup files disabled.
 
 \section*{References}
 
