@@ -331,6 +331,8 @@ mutable struct Manager <: AbstractClusterManager
 
   scale_mode::Symbol
   contextual_min_width::Float64
+  integer_scale_counts::Dict{Int,Int}
+  integer_scale_prefix::Int
 
   cluster_spans::Vector{CompressedClusterSpan} # canonical physical cluster storage
   cluster_horizon::Int # number of time points incorporated into cluster state
@@ -893,6 +895,8 @@ function Manager(
     copy(point_axis_ranges),
     scale_mode,
     float(contextual_min_width),
+    Dict{Int,Int}(),
+    0,
     cluster_spans,
     min(length(data), min_window_size),
     Bool(physical_compression),
@@ -963,8 +967,11 @@ function _initialize_root_cluster_if_ready!(mgr::Manager)::Bool
   mgr.cluster_id_counter = max(mgr.cluster_id_counter, 1)
   mgr.updated_cluster_ids_per_window_for_calculate_distance[mgr.min_window_size] = Set([0])
   mgr.updated_cluster_ids_per_window_for_calculate_quantities[mgr.min_window_size] = Set([0])
+  haskey(mgr.cluster_distance_cache, mgr.min_window_size) || record!(mgr, PJHashSetKeyDist(mgr.min_window_size, nothing))
   get!(mgr.cluster_distance_cache, mgr.min_window_size, Dict{Tuple{Int,Int},Float64}())
+  haskey(mgr.cluster_quantity_cache, mgr.min_window_size) || record!(mgr, PJHashSetKeyQty(mgr.min_window_size, nothing))
   get!(mgr.cluster_quantity_cache, mgr.min_window_size, Dict{Int,Float64}())
+  haskey(mgr.cluster_complexity_cache, mgr.min_window_size) || record!(mgr, PJHashSetKeyComp(mgr.min_window_size, nothing))
   get!(mgr.cluster_complexity_cache, mgr.min_window_size, Dict{Int,Float64}())
   return true
 end
@@ -1357,6 +1364,7 @@ function add_data_point_permanently!(
   old_representatives::Union{Nothing,Dict{Tuple{Int,Int},PolySeq}}=nothing,
 )
   push!(mgr.data, val)
+  record!(mgr, PJDataPush())
   length(mgr.data) < mgr.min_window_size && return nothing
   _initialize_root_cluster_if_ready!(mgr) && return nothing
   mgr.cluster_horizon = length(mgr.data)
@@ -1367,7 +1375,7 @@ function add_data_point_permanently!(
   # representative, cache, or task. It only allows a few adjacent singleton
   # spans to remain temporarily unmerged. This is especially important for
   # occurrence-interval managers, which are updated very frequently.
-  if mgr.physical_compression &&
+  if mgr.physical_compression && !mgr.recording_mode &&
       length(mgr.data) % CLUSTER_STORAGE_COMPACTION_INTERVAL == 0
     _normalize_cluster_store!(mgr)
   end
@@ -2802,6 +2810,7 @@ function add_observed_and_calculate_all_extended!(
 end
 
 function simulate_add_and_calculate_all_extended(mgr::Manager, candidate::PolySet)::ExtendedClusterMetrics
+  previous_width = mgr.value_width
   start_transaction!(mgr)
   reset_updated_ids_for_simulation!(mgr)
 
@@ -2922,6 +2931,7 @@ function simulate_add_and_calculate_all_extended(mgr::Manager, candidate::PolySe
     )
   finally
     rollback!(mgr)
+    mgr.value_width = previous_width
   end
 end
 
@@ -2947,10 +2957,52 @@ end
     count == 0 ? 0.0 : sum_val / count
 end
 
+# Bounded integer scalar series (including MIDI) permit exact, order-independent
+# sums. Keep the original floating-point scan for every other input.
+function _integer_scale_halves!(mgr::Manager, last_idx::Int)
+  prefix = mgr.integer_scale_prefix
+  (mgr.recording_mode || !(0 <= prefix <= last_idx) || last_idx > (1 << 45)) && return nothing
+  counts = mgr.integer_scale_counts
+  for i in (prefix + 1):last_idx
+    row = mgr.data[i]
+    if isempty(row)
+      continue
+    end
+    value = first(row)
+    if length(row) != 1 || !isinteger(value) || !(-128 <= value <= 127)
+      empty!(counts)
+      mgr.integer_scale_prefix = -1
+      return nothing
+    end
+    key = Int(value)
+    counts[key] = get(counts, key, 0) + 1
+  end
+  mgr.integer_scale_prefix = last_idx
+  isempty(counts) && return (0.0, 0.0)
+  mean = sum(value * count for (value, count) in counts) / sum(values(counts))
+  lower_sum = lower_count = upper_sum = upper_count = 0
+  for (value, count) in counts
+    if value <= mean
+      lower_sum += value * count
+      lower_count += count
+    end
+    if value >= mean
+      upper_sum += value * count
+      upper_count += count
+    end
+  end
+  return (lower_sum / lower_count, upper_sum / upper_count)
+end
+
 function update_value_width!(mgr::Manager, upto_index::Int)
   mgr.scale_mode == :range_fixed && return
 
   last_idx = clamp(upto_index + 1, 1, length(mgr.data))
+  halves = _integer_scale_halves!(mgr, last_idx)
+  if halves !== nothing
+    _set_contextual_width!(mgr, halves...)
+    return
+  end
   context_data = @view mgr.data[1:last_idx]
 
   data_mean = _flat_mean(context_data)
@@ -2973,6 +3025,10 @@ function update_value_width!(mgr::Manager, upto_index::Int)
   lower_half_average = count_lower == 0 ? 0.0 : sum_lower / count_lower
   upper_half_average = count_upper == 0 ? 0.0 : sum_upper / count_upper
 
+  _set_contextual_width!(mgr, lower_half_average, upper_half_average)
+end
+
+function _set_contextual_width!(mgr::Manager, lower_half_average, upper_half_average)
   delta = abs(upper_half_average - lower_half_average)
   if mgr.scale_mode == :contextual_global_halves
     delta = max(delta, mgr.contextual_min_width)

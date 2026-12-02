@@ -42,40 +42,6 @@ function array_param_alias(raw::AbstractDict, idx0::Int, keys::AbstractString...
   return nothing
 end
 
-function _normalize_bpm_value(raw; fallback::Real=Config.POLYPHONIC_BPM)::Float64
-  source = raw === nothing ? fallback : raw
-  return Config.sanitize_bpm(_parse_float(source))
-end
-
-function _normalize_bpm_series(raw, expected_len::Int; fallback::Real=Config.POLYPHONIC_BPM)::Vector{Float64}
-  fallback_bpm = _normalize_bpm_value(fallback; fallback=fallback)
-  source = Any[]
-
-  if raw isa AbstractVector
-    append!(source, raw)
-  elseif raw !== nothing
-    push!(source, raw)
-  end
-
-  isempty(source) && push!(source, fallback_bpm)
-
-  target_len = max(expected_len, 1)
-  out = Float64[]
-  sizehint!(out, target_len)
-  last_raw = source[end]
-
-  for i in 1:target_len
-    raw_val = i <= length(source) ? source[i] : last_raw
-    push!(out, _normalize_bpm_value(raw_val; fallback=fallback_bpm))
-  end
-
-  return out
-end
-
-function _step_durations_from_bpm_series(bpm_series::AbstractVector)::Vector{Float64}
-  return Float64[Config.step_duration_from_bpm(bpm) for bpm in bpm_series]
-end
-
 function _step_onsets_from_durations(step_durations::AbstractVector)::Vector{Float64}
   onsets = Float64[]
   sizehint!(onsets, length(step_durations))
@@ -798,7 +764,7 @@ function generate_polyphonic()
     end
   end
 
-  bpm = _normalize_bpm_value(get(gp, "bpm", Config.POLYPHONIC_BPM))
+  bpm = Config.normalize_bpm_value(get(gp, "bpm", Config.POLYPHONIC_BPM), Config.POLYPHONIC_BPM)
 
   ctx_raw = get(gp, "initial_context", Any[])
 
@@ -840,8 +806,8 @@ function generate_polyphonic()
     ]])
   end
 
-  initial_context_bpm = _normalize_bpm_series(get(gp, "initial_context_bpm", nothing), length(results); fallback=bpm)
-  future_bpm = _normalize_bpm_series(get(gp, "future_bpm", nothing), length(stream_counts); fallback=bpm)
+  initial_context_bpm = Config.normalize_bpm_series(get(gp, "initial_context_bpm", nothing), length(results); fallback=bpm)
+  future_bpm = Config.normalize_bpm_series(get(gp, "future_bpm", nothing), length(stream_counts); fallback=bpm)
   function _normalize_unit_series(raw, n::Int; fallback::Float64=0.0)::Vector{Float64}
     target_len = max(n, 0)
     target_len == 0 && return Float64[]
@@ -907,8 +873,8 @@ function generate_polyphonic()
   voice_stream_span_series = _normalize_unit_series(get(gp, "voice_token_stream_complexity_span", nothing), length(stream_counts); fallback=0.0)
   voice_concordance_series = _normalize_signed_unit_series(get(gp, "voice_token_concordance", nothing), length(stream_counts); fallback=0.0)
   voice_transition_series = _normalize_unit_series(get(gp, "voice_transition_weight", nothing), length(stream_counts); fallback=0.0)
-  initial_step_durations = _step_durations_from_bpm_series(initial_context_bpm)
-  future_step_durations = _step_durations_from_bpm_series(future_bpm)
+  initial_step_durations = Config.step_durations_from_bpm_series(initial_context_bpm)
+  future_step_durations = Config.step_durations_from_bpm_series(future_bpm)
   initial_step_onsets = _step_onsets_from_durations(initial_step_durations)
   future_step_onsets = _step_onsets_from_durations(future_step_durations)
   base_onset = isempty(initial_step_durations) ? 0.0 : sum(initial_step_durations)

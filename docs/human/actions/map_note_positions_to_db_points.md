@@ -4,8 +4,8 @@
 
 map 配下の楽譜識別子、part、staff、voice、phrase_index、db_point_indices。
 
-1. 音符を抽出し指定声部を開始順に並べる。
-2. 直前の音の終わりとの間隔が960を超えた所で簡易フレーズ分割する。
+1. 音符を抽出し指定声部を小節をまたぐ絶対拍の順に並べる。
+2. 直前の音の終わりとの間隔が四分音符4拍を超えた所で簡易フレーズ分割する。
 3. 指定フレーズの有効な点番号から音高・小節・時刻を引く。
 
 **受け取るもの**　mapped_notes、total_notes_in_phrase、phrase_index、num_phrases。

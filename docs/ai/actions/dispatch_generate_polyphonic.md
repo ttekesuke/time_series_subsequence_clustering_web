@@ -4,15 +4,15 @@
 |---|---|
 | HTTP | `POST /api/web/time_series/dispatch_generate_polyphonic` |
 | 実装 | `TimeSeriesController.dispatch_generate_polyphonic` |
-| 入力 | ローカル生成と同じ generate_polyphonic。任意の job_id を相関IDとして使う。 |
+| 入力 | ローカル生成と同じ generate_polyphonic。任意の job_id を生成入力に保持する。dispatchごとに新しい request_id を発行する。 |
 | 出力 | ok、request_id、run_html_url、workflow_page_url、入力サイズなど。楽曲はrunのartifactに出る。 |
-| 分岐・失敗 | 圧縮後も上限超過なら送信前にok=false。時刻による候補照合のため同時刻のdispatchは一意とは限らない。 |
+| 分岐・失敗 | 圧縮後も上限超過なら送信前にok=false。一致するrunを確認できなければworkflowページを返す。 |
 
 ## 実行順
 
 1. 歌声無効時の関連設定を外して検証し、job_idを補う。
 2. JSONをgzip後Base64化し、request_id・params_b64をworkflow_dispatchに送る。
-3. run URLが直接得られない場合はref・イベント・作成時刻で最大8回照会する。
+3. run URLが直接得られない場合はref・イベント・作成時刻を絞り、runのdisplay_titleを `polyphonic-<request_id>` と照合する。最大8回照会する。
 
 ## 要求の形
 

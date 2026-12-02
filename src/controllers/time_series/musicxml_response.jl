@@ -605,93 +605,65 @@ function _filter_part_list_entries(xml::AbstractString, keep_part_ids::Set{Strin
     return String(take!(out))
 end
 
-function _parse_note_positions_from_xml(xml_content::AbstractString)
+function _parse_note_positions_from_xml(xml_content::AbstractString; include_score_time::Bool=false)
     try
-        doc = EzXML.readxml(String(xml_content))
-        root = EzXML.root(doc)
-
+        root = EzXML.root(EzXML.parsexml(String(xml_content)))
         note_positions = Dict{String, Any}()
-
-        # Parse parts
-        for part in EzXML.eachelement(root, "part")
-            part_id = EzXML.nodeattribute(part, "id", "P1")
-            part_key = "part_$(part_id)"
+        for part in _xml_child_elements(root, "part")
             part_data = Dict{String, Any}()
-
-            for measure in EzXML.eachelement(part, "measure")
-                measure_number = EzXML.nodeattribute(measure, "number", "1")
-                measure_key = "measure_$(measure_number)"
-                measure_data = Vector{Dict{String, Any}}()
-
-                current_time = 0
+            divisions = 1
+            measure_start = 0 // 1
+            for measure in _xml_child_elements(part, "measure")
+                measure_data = Dict{String, Any}[]
+                cursor = 0 // 1
+                measure_end = cursor
+                last_note_start = cursor
                 for element in EzXML.eachelement(measure)
                     name = EzXML.nodename(element)
-
-                    if name == "note"
-                        # Check for rest
-                        if EzXML.hasnode(element, "rest")
-                            duration = tryparse(Int, EzXML.nodecontent(EzXML.findfirst(element, "duration")))
-                            duration = duration === nothing ? 0 : duration
-                            current_time += duration
-                            continue
-                        end
-
-                        # Check for chord (same start time as previous note)
-                        is_chord = EzXML.hasnode(element, "chord")
-
-                        # Get pitch
-                        pitch_element = EzXML.findfirst(element, "pitch")
-                        if pitch_element !== nothing
-                            step = EzXML.nodecontent(EzXML.findfirst(pitch_element, "step"))
-                            octave = EzXML.nodecontent(EzXML.findfirst(pitch_element, "octave"))
-                            alter_elem = EzXML.findfirst(pitch_element, "alter")
-                            alter = alter_elem !== nothing ? tryparse(Int, EzXML.nodecontent(alter_elem)) : 0
-                            alter = alter === nothing ? 0 : alter
-
-                            # Get staff and voice
-                            staff = EzXML.hasnode(element, "staff") ? EzXML.nodecontent(EzXML.findfirst(element, "staff")) : "1"
-                            voice = EzXML.hasnode(element, "voice") ? EzXML.nodecontent(EzXML.findfirst(element, "voice")) : "1"
-
-                            # Get duration
-                            duration = tryparse(Int, EzXML.nodecontent(EzXML.findfirst(element, "duration")))
-                            duration = duration === nothing ? 0 : duration
-
-                            # Create note info
-                            note_info = Dict{String, Any}(
-                                "step" => step,
-                                "octave" => octave,
-                                "alter" => alter,
-                                "staff" => staff,
-                                "voice" => voice,
-                                "start_time" => current_time,
-                                "duration" => duration,
-                                "is_chord" => is_chord
-                            )
-
-                            push!(measure_data, note_info)
-
-                            if !is_chord
-                                current_time += duration
-                            end
-                        end
-                    elseif name == "backup"
-                        duration = tryparse(Int, EzXML.nodecontent(EzXML.findfirst(element, "duration")))
-                        duration = duration === nothing ? 0 : duration
-                        current_time -= duration
-                        current_time = max(current_time, 0)
+                    if name == "attributes"
+                        divisions = max(MusicXmlEvents.parse_int_text(element, "divisions", divisions), 1)
+                        continue
+                    end
+                    duration = MusicXmlEvents.parse_int_text(element, "duration")
+                    duration_q = duration // divisions
+                    if name == "backup"
+                        cursor = max(0 // 1, cursor - duration_q)
                     elseif name == "forward"
-                        duration = tryparse(Int, EzXML.nodecontent(EzXML.findfirst(element, "duration")))
-                        duration = duration === nothing ? 0 : duration
-                        current_time += duration
+                        cursor += duration_q
+                        measure_end = max(measure_end, cursor)
+                    elseif name == "note"
+                        is_chord = MusicXmlEvents.has_child(element, "chord")
+                        start = is_chord ? last_note_start : cursor
+                        pitch = MusicXmlEvents.first_child(element, "pitch")
+                        if pitch !== nothing
+                            note = Dict{String,Any}(
+                                "step" => MusicXmlEvents.child_text(pitch, "step"),
+                                "octave" => MusicXmlEvents.child_text(pitch, "octave"),
+                                "alter" => MusicXmlEvents.parse_int_text(pitch, "alter"),
+                                "staff" => MusicXmlEvents.child_text(element, "staff", "1"),
+                                "voice" => MusicXmlEvents.child_text(element, "voice", "1"),
+                                "start_time" => round(Int, start * divisions),
+                                "duration" => duration,
+                                "is_chord" => is_chord,
+                            )
+                            if include_score_time
+                                note["score_start"] = measure_start + start
+                                note["score_end"] = measure_start + start + duration_q
+                            end
+                            push!(measure_data, note)
+                        end
+                        if !is_chord
+                            last_note_start = start
+                            cursor += duration_q
+                        end
+                        measure_end = max(measure_end, start + duration_q)
                     end
                 end
-
-                part_data[measure_key] = measure_data
+                part_data["measure_$(_xml_attr(measure, "number", "1"))"] = measure_data
+                measure_start += measure_end
             end
-
-            note_positions[part_key] = part_data
+            note_positions["part_$(_xml_attr(part, "id", "P1"))"] = part_data
         end
-
         return note_positions
     catch e
         println("Failed to parse XML: $(e)")
@@ -773,8 +745,12 @@ function map_note_positions_to_db_points()
         return Dict("error" => "Could not read file")
     end
 
+    return _map_notes_to_db_points(xml_content, part, staff, voice, phrase_index, db_point_indices)
+end
+
+function _map_notes_to_db_points(xml_content, part, staff, voice, phrase_index, db_point_indices)
     # Get note positions
-    note_positions = _parse_note_positions_from_xml(xml_content)
+    note_positions = _parse_note_positions_from_xml(xml_content; include_score_time=true)
 
     # Filter for specific part, staff, voice
     part_key = "part_$(part)"
@@ -795,7 +771,7 @@ function map_note_positions_to_db_points()
     end
 
     # Sort notes by start_time
-    sort!(all_notes, by = n -> n["start_time"])
+    sort!(all_notes, by = n -> n["score_start"])
 
     # Group into phrases based on large gaps (simplified version)
     phrases = Vector{Vector{Dict{String, Any}}}()
@@ -806,10 +782,9 @@ function map_note_positions_to_db_points()
 
         if !isempty(current_phrase)
             prev_note = current_phrase[end]
-            gap = note["start_time"] - (prev_note["start_time"] + prev_note["duration"])
+            gap = note["score_start"] - prev_note["score_end"]
 
-            # Simple phrase splitting: gap > 4 quarter notes (assuming 240 divisions per quarter)
-            if gap > 960  # 4 * 240
+            if gap > 4  # quarter notes
                 push!(phrases, copy(current_phrase))
                 empty!(current_phrase)
             end

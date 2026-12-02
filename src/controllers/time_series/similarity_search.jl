@@ -1,3 +1,31 @@
+function _with_query_series(f, manager, db_values, row)
+  PolyphonicClusterManager.start_transaction!(manager)
+  try
+    for value in db_values
+      PolyphonicClusterManager.add_data_point_permanently!(manager, row(value))
+    end
+    return f(manager)
+  finally
+    PolyphonicClusterManager.rollback!(manager)
+  end
+end
+
+function _query_cross_entries(manager, qlen, slen, min_match_window)
+  entries = Any[]
+  for entry in PolyphonicClusterManager.clusters_to_timeline(manager)
+    window = Int(entry["window_size"])
+    window < min_match_window && continue
+    indices = entry["indices"]::Vector{Int}
+    query_indices = [i for i in indices if i < qlen && i + window <= qlen]
+    isempty(query_indices) && continue
+    db_indices = [i - qlen for i in indices if i >= qlen && i - qlen + window <= slen]
+    isempty(db_indices) && continue
+    push!(entries, Dict("window_size" => window, "cluster_id" => entry["cluster_id"],
+      "q_indices" => sort!(query_indices), "db_indices" => sort!(db_indices)))
+  end
+  return entries
+end
+
 function query_db()
   t0 = time()
   payload = _payload()
@@ -120,50 +148,23 @@ function query_db()
       flush(stdout)
       db_series_values = series_info["values"]::Vector{Float64}
 
-      manager = deepcopy(query_seed_manager)
-
-      matched_result = nothing
-
-      for v in db_series_values
-        PolyphonicClusterManager.add_data_point_permanently!(manager, Float64[_parse_int(v)])
-      end
-
-      timeline = PolyphonicClusterManager.clusters_to_timeline(manager)
-      qlen = length(q_int)
-      slen = length(db_series_values)
-      cross_entries = Any[]
-      for entry in timeline
-        inds = entry["indices"]::Vector{Int}
-        has_q = any(i -> i < qlen, inds)
-        has_db = any(i -> i >= qlen, inds)
-        if has_q && has_db
-          ws = Int(entry["window_size"])
-          if ws < min_match_window
-            continue
-          end
-          q_raw = [i for i in inds if i < qlen]
-          db_raw = [i for i in inds if i >= qlen]
-          q_indices = [i for i in q_raw if i + ws <= qlen]
-          db_indices = [i - qlen for i in db_raw if (i - qlen) + ws <= slen]
-          if !isempty(q_indices) && !isempty(db_indices)
-            push!(cross_entries, Dict("window_size"=>ws, "cluster_id"=>entry["cluster_id"], "q_indices"=>sort(q_indices), "db_indices"=>sort(db_indices)))
-          end
+      matched_result = _with_query_series(query_seed_manager, db_series_values, v -> Float64[_parse_int(v)]) do manager
+        cross_entries = _query_cross_entries(manager, length(q_int), length(db_series_values), min_match_window)
+        if !isempty(cross_entries)
+          simple_matches = _matches_from_cross_entries(cross_entries)
+          match_score = _match_score(simple_matches)
+          return Dict(
+            "series_id" => sid,
+            "series_label" => series_label,
+            "source_index" => source_index,
+            "match_score" => match_score,
+            "timeline" => cross_entries,
+            "clusters" => PolyphonicClusterManager.clusters_to_dict(manager),
+            "matches" => simple_matches,
+            "metadata" => get(series_info, "metadata", Dict())
+          )
         end
-      end
-
-      if !isempty(cross_entries)
-        simple_matches = _matches_from_cross_entries(cross_entries)
-        match_score = _match_score(simple_matches)
-        matched_result = Dict(
-          "series_id" => sid,
-          "series_label" => series_label,
-          "source_index" => source_index,
-          "match_score" => match_score,
-          "timeline" => cross_entries,
-          "clusters" => PolyphonicClusterManager.clusters_to_dict(manager),
-          "matches" => simple_matches,
-          "metadata" => get(series_info, "metadata", Dict())
-        )
+        return nothing
       end
 
       if matched_result !== nothing
@@ -440,7 +441,7 @@ function _query_db_note_vol(t0, p, query_points::Vector{Vector{Float64}})
   query_seed_manager = nothing
   if !search_octave_invariant
     query_seed_manager = _new_note_vol_manager(deepcopy(query_points), merge_threshold, min_window)
-    PolyphonicClusterManager.PolyphonicClusterManager.process_data!(query_seed_manager)
+    PolyphonicClusterManager.process_data!(query_seed_manager)
   end
 
   series_scan_count = 0
@@ -477,30 +478,9 @@ function _query_db_note_vol(t0, p, query_points::Vector{Vector{Float64}})
           ))
         end
       else
-        manager = deepcopy(query_seed_manager)
-
-        for v in db_series_values
-          PolyphonicClusterManager.add_data_point_permanently!(manager, copy(v))
+        cross_entries = _with_query_series(query_seed_manager, db_series_values, copy) do manager
+          _query_cross_entries(manager, qlen, slen, min_match_window)
         end
-
-        timeline = PolyphonicClusterManager.clusters_to_timeline(manager)
-        for entry in timeline
-          inds = entry["indices"]::Vector{Int}
-          has_q = any(i -> i < qlen, inds)
-          has_db = any(i -> i >= qlen, inds)
-          if has_q && has_db
-            ws = Int(entry["window_size"])
-            ws < min_match_window && continue
-            q_raw = [i for i in inds if i < qlen]
-            db_raw = [i for i in inds if i >= qlen]
-            q_indices = [i for i in q_raw if i + ws <= qlen]
-            db_indices = [i - qlen for i in db_raw if (i - qlen) + ws <= slen]
-            if !isempty(q_indices) && !isempty(db_indices)
-              push!(cross_entries, Dict("window_size"=>ws, "cluster_id"=>entry["cluster_id"], "q_indices"=>sort(q_indices), "db_indices"=>sort(db_indices)))
-            end
-          end
-        end
-
         simple_matches = _matches_from_cross_entries(cross_entries)
       end
 

@@ -17,6 +17,8 @@
 
 `update_value_width!` は現在までの全値を対象に ≤mean と ≥mean の平均差を計算。contextual_global_halves は contextual_min_width を下限とし、range_fixed は更新をスキップ。多声のglobal/streamのD/Q/C乗数はともに (0.2,2.0,2.0)。単声の同点処理は `select_candidate_by_complexity_score` の厳密な < に従う。
 
+contextualスケールでは、各点が空または -128〜127 の整数1個の間は出現数を蓄積する。小数・集合や候補の仮追加では元の走査で計算し、仮追加前の幅に戻す。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/generation_scoring.jl](../../../src/controllers/time_series/generation_scoring.jl)

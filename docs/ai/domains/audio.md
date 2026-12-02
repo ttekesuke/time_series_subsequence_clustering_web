@@ -12,6 +12,8 @@
 
 
 
+BPM列の処理と秒への変換は `Config` に共通化されている。長すぎるBPM列は多声生成では先頭、レンダーの末尾合わせを指定した経路では末尾から切り出す。解釈できない文字列はレンダーでは指定された既定テンポで補う。
+
 ## 実装・検証の参照先
 
 - [src/controllers/supercolliders_controller.jl](../../../src/controllers/supercolliders_controller.jl)
