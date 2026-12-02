@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -48,6 +49,7 @@ def main():
     command = ["julia", "--project=.", "scripts/start_server.jl"]
     with tempfile.TemporaryDirectory() as job_dir, tempfile.TemporaryFile(mode="w+t") as log:
         env["ANALYSE_MUSIC_JOB_DIR"] = job_dir
+        env["ANALYSE_MUSIC_JOB_RETENTION_SECONDS"] = "86400"
         process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 180
@@ -119,6 +121,13 @@ def main():
             assert unknown_status == 422, (unknown_status, unknown_error)
             assert unknown_error["code"] == "job_not_found", unknown_error
 
+            now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+            fresh_timestamps = {
+                "createdAt": (now - timedelta(seconds=2)).isoformat(),
+                "startedAt": (now - timedelta(seconds=1)).isoformat(),
+                "completedAt": now.isoformat(),
+            }
+
             not_ready_id = str(uuid.uuid4())
             not_ready_dir = Path(job_dir) / not_ready_id
             not_ready_dir.mkdir(parents=True, exist_ok=True)
@@ -130,9 +139,7 @@ def main():
                 "processed": 0,
                 "total": 1,
                 "percent": 0,
-                "createdAt": "2026-10-04T00:00:00",
-                "startedAt": "2026-10-04T00:00:01",
-                "completedAt": "2026-10-04T00:00:02",
+                **fresh_timestamps,
                 "cancelRequested": False,
                 "errorCode": "fixture_failure",
                 "errorMessage": "fixture",
@@ -159,9 +166,7 @@ def main():
                 "processed": 1,
                 "total": 1,
                 "percent": 100,
-                "createdAt": "2026-10-04T00:00:00",
-                "startedAt": "2026-10-04T00:00:01",
-                "completedAt": "2026-10-04T00:00:02",
+                **fresh_timestamps,
                 "cancelRequested": False,
                 "errorCode": None,
                 "errorMessage": None,
@@ -176,6 +181,19 @@ def main():
             )
             assert missing_status == 422, (missing_status, missing_error)
             assert missing_error["code"] == "job_result_missing", missing_error
+
+            # An expired job returns the same response as an unknown ID,
+            # even when the periodic file sweep has yet to run.
+            missing_metadata_path = missing_dir / "metadata.json"
+            expired_metadata = json.loads(missing_metadata_path.read_text(encoding="utf-8"))
+            expired_metadata["completedAt"] = (now - timedelta(days=2)).isoformat()
+            missing_metadata_path.write_text(json.dumps(expired_metadata), encoding="utf-8")
+            expired_status, _, expired_error = post(
+                "/api/web/time_series/analyse_music_job_result",
+                {"job_id": missing_id},
+            )
+            assert expired_status == 422, (expired_status, expired_error)
+            assert expired_error["code"] == "job_not_found", expired_error
 
             invalid = {"analyse_music": {"source_type": "upload", "filename": "wrong.txt",
                                          "musicxml_text": XML}}
