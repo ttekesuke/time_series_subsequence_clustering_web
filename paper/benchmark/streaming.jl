@@ -109,7 +109,8 @@ function measure_stream!(state, series, targets)
     return elapsed, first_seen
 end
 
-function stream_benchmark(out)
+function stream_benchmark(out; stress=false)
+    periodic_sizes = stress ? (256,384,512,1024) : (256,384,512)
     mkpath(out)
     methods = [
         "clusters_0" => () -> PCM.Manager(Vector{Float64}[], 0.0, 2, true;
@@ -124,7 +125,7 @@ function stream_benchmark(out)
         open(joinpath(out, "stream_detection.csv"), "w") do detection
             println(updates, "background,n,seed,method,rep,median_ns,p95_ns,max_ns,final_state_bytes")
             println(detection, "background,n,seed,method,rep,target,width,left,right,delay_points")
-            for (background, sizes) in [("random", (256,1024,4096)), ("periodic", (256,512,1024))]
+            for (background, sizes) in [("random", (256,1024,4096)), ("periodic", periodic_sizes)]
                 for n in sizes, seed in 1:2
                     println("stream benchmark: ", background, ", n=", n, ", seed=", seed)
                     series, targets = stream_fixture(n, seed, background == "periodic")
@@ -158,5 +159,7 @@ end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     warm_stream!()
-    stream_benchmark(only(ARGS))
+    length(ARGS) in (1, 2) && (length(ARGS) == 1 || ARGS[2] == "--stress") ||
+        error("usage: streaming.jl OUTPUT_DIR [--stress]")
+    stream_benchmark(ARGS[1]; stress=length(ARGS) == 2)
 end
