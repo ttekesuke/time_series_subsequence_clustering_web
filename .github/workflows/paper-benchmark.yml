@@ -1,0 +1,20 @@
+name: Paper motif benchmark
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.6'
+      - run: julia --startup-file=no --threads=1 paper/benchmark/run.jl "$RUNNER_TEMP/paper-result"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paper-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/paper-result/
+          if-no-files-found: error
+          retention-days: 30
