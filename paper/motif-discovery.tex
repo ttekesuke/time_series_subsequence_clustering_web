@@ -1,36 +1,29 @@
 \documentclass[10pt]{article}
 \usepackage[margin=0.80in]{geometry}
 \usepackage{graphicx,booktabs,amsmath,hyperref}
-\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,pdftitle={Exact-Width Retrieval of Repeated Motifs in Online Musical Sequences}}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,pdftitle={Discovering Short and Long Repeated Phrases in Symbolic Pitch Sequences}}
 \setlength{\parskip}{3pt}
 \setlength{\parindent}{0pt}
-\title{Exact-Width Retrieval of Repeated Motifs in Online Musical Sequences}
+\title{Discovering Short and Long Repeated Phrases in Symbolic Pitch Sequences}
 \author{Takuya Shimizu \\ Independent Researcher}
 \date{}
 \begin{document}
 \maketitle
 \begin{abstract}
-A six-note phrase can recur within a theme and also appear on its own. We study which of these links can be retrieved after approximate repeats have been registered from a pitch stream. On twelve paired synthetic contexts at each of three theme lengths, registering every acceptable width retained all 24 links to the independent occurrence at each length. Registering only the longest acceptable width retained 16 of 24. In twelve separate blind discovery fixtures, incremental clustering recovered all planted occurrences among 18,363 reported memberships (mean annotated-target precision 0.46\%). We also evaluated selection under a common five-group inspection budget. In the nested fixtures, clustering and exhaustive grouping recovered both the theme and the independently recurring phrase in 36/36 and 34/36 cases at an interval overlap threshold of 0.5. Requiring exact endpoints reduced these counts to 10/36 and 2/36. An occurrence may therefore remain accessible in an online index while its precise musical boundary is absent from a short list.
+A melody can contain a short recurring phrase and a longer recurring theme at different positions. We ask whether a detector given only the pitches can recover both sets of occurrences under small pitch changes. We evaluate incremental subsequence clustering and LoCoMotif on twelve synthetic monophonic sequences. Clustering recovered all 36 short and 36 long occurrences at an interval intersection-over-union threshold of 0.5, among 18,363 reported occurrence memberships. LoCoMotif recovered 3 short and 17 long occurrences among 208 memberships. A common annotation-free filter retained maximal groups with the same occurrence alignment. Clustering then returned 254 memberships with unchanged overlap recovery, raising mean per-piece F1 from 0.009 to 0.459. LoCoMotif retained its 208 memberships and mean F1 of 0.150. Filtering reduced exact-boundary recovery for the long phrase from twelve pieces to eight for clustering. These results quantify how the choice of output intervals affects an approximate motif discovery task.
 \end{abstract}
 
 \section{Introduction}
-Consider a theme whose fifth through tenth notes reappear later as a six-note phrase. If the two preceding notes at the later occurrence also fall within the distance threshold, a detector can report an eight-note match. That answer is consistent with the threshold, yet a query for the six-note phrase can fail. Both the accepted distance and the decision about which matching lengths to register determine what a listener or a downstream program can retrieve.
+Suppose a seven-note phrase occurs three times, and a separate 41-note theme also occurs three times. A listener can recognize either phrase when individual pitches change slightly. A discovery algorithm must infer both lengths, locate the returns, and associate occurrences across the piece. A further decision concerns the output: every recurrence of the theme can also support a recurrence of its first forty notes. Reporting both changes the number of candidates an analyst must inspect.
 
-Our first task is exact-width retrieval: two annotated starts must share a group at the requested width. Nesting describes the placement of a short motif within a theme; the query does not test a parent--child edge. We study this boundary problem in symbolic streams with a repeated accompaniment and a returning melody. Our first question is whether a detector can retain the accompaniment, the full theme and the links between shorter occurrences without receiving their lengths. Our second is how much work it takes to preserve those links as each observation arrives. We compare two ways to construct occurrence groups and vary the registration rule within the exhaustive method. This last comparison holds the distance test fixed, isolating the effect of retaining shorter matches. We then evaluate recovery from the full pitch sequence with annotation positions withheld.
+We study two questions. First, how often do the exported groups include the planted short and long phrases when their locations and widths are withheld? Second, when a single longer group explains every occurrence of a shorter group at the same offset, how much can the output shrink and which boundaries remain retrievable? We evaluate both questions on identical inputs and distinguish overlap-based recovery from recovery of all three exact intervals.
 
-\section{Related work}
-Lartillot [5] develops a chronological pattern tree for symbolic music. A short pattern that occurs independently can have greater support than a longer pattern containing it. This motivates retaining its additional occurrences. We examine how approximate pitch matching and representative assignment affect retrieval under this same musical circumstance.
+\section{Related work and choice of comparator}
+Lartillot [3] represents recurring symbolic patterns in a chronological tree and uses occurrence support to address redundancy. A short pattern with an additional independent occurrence carries information beyond that supplied by a longer pattern. This observation motivates retaining the short group whenever its occurrence set changes. VALMOD [1] addresses similar subsequences across a range of lengths. Its closest-pair objective leaves the grouping of multiple occurrences as a further design choice for the present task.
 
-Matrix profiles summarize nearest-neighbor distances for subsequences. VALMOD searches a specified range of motif lengths and reuses distance information across lengths [1]. Its objective motivates a distinction between finding a close pair at an unknown length and retaining several nested lengths at the same alignment. LoCoMotif discovers variable-length motif sets and supports time warping [2]. We use it as a reference for whole-sequence discovery from pitch alone. Our clustering distance aligns notes at equal offsets, and the discovery fixtures introduce pitch perturbations at a common time scale. The MIREX repeated-themes task distinguishes establishing a pattern from recovering its occurrences [3]. Our retrieval experiment asks whether specified occurrences remain linked at their annotated length. This makes the boundary failure observable even when a longer accepted match covers both locations.
+We selected LoCoMotif [2] because its published implementation accepts an unlabeled time series and directly returns sets of recurring intervals. It accommodates approximate similarity, allows variable representative lengths within a supplied range, and can associate more than two occurrences. These properties allow both implementations to receive a pitch series and return the same kind of object for scoring. An exact symbolic matcher would require an additional choice about how to absorb semitone changes. LoCoMotif also supports multivariate input and temporal warping. Our fixtures isolate pitch perturbations on a common note grid, so they exercise only part of that design.
 
-\newpage
-\section{Online detection and occurrence grouping}
-For a voice with observations $x_1,\ldots,x_t$, a query $(a,b,w)$ asks whether the windows starting at $a$ and $b$ belong to the same group at width $w$. We score non-overlapping windows, $b-a\geq w$. For scalar pitch and fixed pitch scale $S=64$, the pairwise dissimilarity in the principal experiments is proportional to
-\[
- D_w(a,b)=\sqrt{w^{-1}\sum_{j=0}^{w-1}(x_{a+j}-x_{b+j})^2}.
-\]
-The implementation clips normalized per-step distances at one. The pitch differences in the fixed-scale comparisons lie within the scale. We specify tolerances below in raw pitch units.
-
+\section{Methods}
 \textbf{Incremental clustering.} A node represents a width, a sequence representative and a set of start positions. A child extends the parent by one observation. When a note arrives, active candidates extend along their parent paths. Cached squared distances allow a member comparison to reuse its prefix contribution. For the scalar pitches used here, the representative is the pointwise arithmetic mean of member windows. A singleton starts with its own sequence. On admission to an existing group the mean is recomputed unless the incoming sequence equals the current mean. Ties in distance favor the smaller cluster ID. The implementation admits overlapping occurrences internally. It can store consecutive nodes together when their representatives and start positions can be reconstructed exactly. Algorithm 1 gives the logical update, omitting cache invalidation and physical storage maintenance.
 
 \textbf{Algorithm 1. Incremental update for one voice}
@@ -54,151 +47,61 @@ update root membership and seed new extension tasks
 periodically compact equivalent chains of nodes
 \end{verbatim}
 
-\textbf{Exhaustive grouping.} At each arrival, fix the separation $d$ between two window ends. Starting from the newest pair of notes, accumulate squared differences backward. Each additional term tests another width at that separation. Qualifying pairs are registered in a separate union--find structure for each width. Connected components can link two starts through a third start even when their own distance exceeds the tolerance. Cluster membership and connected-component membership therefore have different semantics.
 
-\textbf{Longest-only registration.} For each arrival and separation, perform the same tests but register only the longest acceptable pair. Groups registered at earlier arrivals persist. A hit at a different width does not satisfy an exact-width query.
+For the scalar input, the fixed-scale comparison at width $w$ corresponds to the root mean squared pitch difference across the $w$ aligned positions. We use a two-semitone tolerance. Growing groups through accepted prefixes makes membership dependent on earlier representative assignments. The detector can grow beyond the reporting range.
 
-\newpage
-\section{Experimental design}
-\textbf{Musical structure.} Each synthetic input contains 256 synchronized time steps with known lower and upper voices. Each voice has its own detector. Three seeds give theme lengths of 23, 51 and 83 notes. A theme returns with its middle pitch raised by three semitones. A six-note motif starting at its fifth note also appears separately. The lower voice repeats C--G--E--G in two intervals separated by unrelated notes. A paired control keeps the upper voice identical and replaces the repeated bass with random pitches. The bass tolerance is zero and the upper-voice RMS tolerance is two semitones. These choices apply to all three methods. The control measures processing cost when periodicity changes in one voice.
+\textbf{LoCoMotif.} LoCoMotif finds locally similar segments along paths in a self-similarity representation and selects motif sets using a fitness criterion balancing similarity and coverage [2]. We used the published Python package (version 0.2.0) on the globally z-normalized pitch sequence with representative lengths 4--48, similarity strictness $\rho=0.7$, warping enabled, overlap parameter zero, and unlimited set count. The clustering export includes widths 4--48 with at least one non-overlapping pair of starts. Warped members of a LoCoMotif group can have different lengths. These settings compare complete discovery procedures under their respective distance models.
 
-\textbf{Scoring.} A theme query checks the two planted starts at its full width. Motif queries check the two embedded starts against each other and each against the isolated start. We record the first positive query from completion of the second window through 16 further arrivals, subject to the end of the stream. For accompaniment, consecutive group starts spaced one width apart define a run. Its width and both boundaries must match the annotation in the final state. Cyclic shifts and multiples of the period can generate additional runs. Background occurrences lack exhaustive labels, so we report recovery counts and candidate counts separately.
-
-\textbf{Long variants.} A second benchmark embeds two copies of a 129- or 257-note theme in a random scalar sequence of length $3w+64$. For each width and two seeds, one note in the second copy changes by 3 or 12 units at the head, center or tail. Controls duplicate the theme exactly or shift every note by 12. A raw RMS search evaluates every non-overlapping pair ending at the current arrival. It counts matching pairs without constructing groups. This cheaper output defines the timing comparison for this experiment only.
-
-\textbf{Discovery without annotated starts.} Twelve seeded single-voice sequences each contain three occurrences of a short phrase (6--10 notes) and three of a long phrase (23--41 notes), interleaved in random order with random background pitches. Each occurrence changes a distinct set of notes by one semitone. Each detector receives only the pitch sequence. Clustering ingests notes in arrival order with a two-semitone RMS tolerance, then exports groups at widths 4--48 from its completed index. LoCoMotif 0.2.0 processes the globally z-normalized sequence in batch with representative lengths 4--48, $\rho=0.7$, time warping enabled, zero overlap and unrestricted set count. Both configurations were fixed for this experiment. The two thresholds use different similarity definitions.
-
-\textbf{Discovery scoring.} Predicted and annotated occurrences within a pair of groups are matched one-to-one where their intersection divided by their union is at least 0.5. Group pairs with at least two such hits enter a second one-to-one assignment that maximizes total credited occurrences. Recall divides credit by the annotated occurrence count. Precision divides credit by the count of all predicted memberships. We also ask, descriptively, whether a single output group contains all three annotated intervals with exactly their planted boundaries. This diagnostic tests whether an analyst could retrieve a fully aligned group from the output, counting its presence even if the same group contains extra intervals.
-
-\textbf{Execution.} For the discovery comparison, wall time includes preprocessing, discovery and output materialization. It excludes startup, file I/O and scoring. Each method used one thread, with one warm-up per method and three runs per piece. We average the per-piece median times. For the update experiments, we used Julia 1.11.6 with one thread on Linux (CPU target \texttt{graniterapids}). Each fixture was timed three times after warm-up, with shuffled method order and garbage collection before measurement. One musical update includes both voices and the maintenance of groups. Probe evaluation and final run extraction occur outside the timed region. For each run we compute the 95th percentile across arrivals, then report the median of these percentiles across seeds and repetitions within a condition. Timing repetitions count once for recovery. These descriptive measurements are conditional on the fixtures and machine.
+\textbf{Common output filter.} Sort the intervals in each group by start, and collapse identical groups. Suppress a group only if a distinct group of the same cardinality contains each of its intervals in corresponding order and the differences between corresponding starts are constant. At least one containment must be strict. This test also applies to groups with unequal member durations. A separate short phrase at other positions survives, as does a group with an additional independent occurrence. The rule can retain several incomparable groups; it uses only the reported intervals.
 
 \newpage
+\section{Experiment}
+For each of twelve seeds we generated a short pitch template of 6--10 notes and a long template of 23--41 notes. Three copies of each were shuffled and separated by 10--21 background notes before each copy, followed by 16 trailing notes. Template and background pitches were sampled uniformly from 45--82. Each copy perturbs every fifth pitch by one semitone up or down, beginning at a different offset for each of the three copies. The two templates occupy disjoint intervals. Neither detector receives the seed, target count, labels, target lengths or positions. Clustering ingests one note at a time; LoCoMotif operates on the completed sequence. We score the final outputs of both.
+
+\begin{center}
+\includegraphics[width=.87\linewidth]{figures/blind-positions.png}\\
+\small Figure 1. Planted intervals in the first 254-note fixture. The evaluator knows the six locations. The detectors see one uninterrupted sequence of pitches.
+\end{center}
+
+Within each predicted--planted group pair we maximize one-to-one interval matches at intersection-over-union (IoU) $\geq 0.5$. At least two matches are required for credit. A second one-to-one assignment maximizes total credit across groups. Precision divides credited occurrences by all reported memberships, recall divides them by six, and F1 is their harmonic mean. We average these metrics over pieces. A separate exact-boundary diagnostic counts pieces for which one group contains all three planted intervals of a given family, allowing additional members.
+
 \section{Results}
 \begin{center}
-\textbf{Table 1.} Recovery on the three sequences with Alberti bass.\\[5pt]
-\begin{tabular}{lrrr}\toprule
-Target & Clusters & All lengths + groups & Longest only\\\midrule
-Bass run, period and endpoints & 6/6 & 6/6 & 6/6\\
-Full returning theme & 3/3 & 3/3 & 2/3\\
-Embedded motif to embedded motif & 3/3 & 3/3 & 0/3\\
-Embedded motif to isolated motif & 6/6 & 6/6 & 4/6\\\bottomrule
+\textbf{Table 1.} Recovery at IoU $\geq 0.5$ and output size. Counts are pooled over twelve pieces; precision and F1 are per-piece means. Each phrase family has 36 planted occurrences.\\[4pt]
+\begin{tabular}{llrrrrrr}\toprule
+Detector & Export & Groups & Memberships & Short & Long & Precision & F1\\\midrule
+Clustering & Raw & 6,455 & 18,363 & 36 & 36 & 0.46\% & 0.009\\
+LoCoMotif & Raw & 41 & 208 & 3 & 17 & 10.32\% & 0.150\\
+Clustering & Filtered & 99 & 254 & 36 & 36 & 30.19\% & 0.459\\
+LoCoMotif & Filtered & 41 & 208 & 3 & 17 & 10.32\% & 0.150\\\bottomrule
 \end{tabular}
 \end{center}
-\begin{center}
-\includegraphics[width=.92\linewidth]{figures/registration.png}\\
-\small\textbf{Figure 1.} Two occurrences aligned at their right endpoints. Numbers identify positions in the identical six-note suffix. Letters denote context pitches. When the eight-note windows also satisfy the threshold, the longest-only rule registers the eight-note pair at this lag. A six-note group query then needs another registration path.
-\end{center}
-For the three original embedded-to-embedded misses, the longest passing width was ten in every case: the preceding four theme notes matched as well. All six-note annotated pairs had direct RMS zero, including the missed pairs. Direct RMS for the full theme was $3/\sqrt{w}$; bass cycles matched exactly. A successful probe guarantees shared group membership at the requested width. It does not establish that a direct edge between these starts was registered.
-
-Both full-retention methods recovered every annotated occurrence link at the instant the later occurrence ended. The longest-only rule lost both isolated links on the 83-note fixture, where an eight-note window qualified at the alignment of the six-note motif. On the 51-note fixture it registered a 53-note match at the annotated theme boundary. In both cases a longer window absorbed preceding context. Each bass condition contains the same upper voice by construction, and upper-voice decisions agree across the paired conditions.
-
-\newpage
-\begin{center}
-\includegraphics[width=.94\linewidth]{figures/music-latency.png}\\
-\small\textbf{Figure 2.} Update latency on the paired 256-step sequences. Bars show the median run-level p95 in milliseconds for both voices combined. Lower is faster.
-\end{center}
-With periodic bass, incremental clustering took 0.868 ms per update at p95, versus 0.128 ms for exhaustive grouping and 0.019 ms for longest-only registration. Under random bass, the corresponding values were 0.238, 0.022 and 0.016 ms. Periodic input can sustain many extensions at different starts. Final retained state with periodic bass was 1.81, 0.90 and 0.34 MiB respectively (median Julia object size). All three methods produced a median of 510 bass-run candidates, including alternate phases and multiples of the annotated period. Recovering both target runs leaves a substantial selection problem for a user-facing system.
+Clustering recovered every annotated occurrence, with a large raw export. Of 16,608 memberships strictly contained within a planted interval, 16,014 shared a group with the same-offset, same-width segment in both other copies. Thus many entries represented shorter aligned fragments of the planted phrases. Each such three-way alignment contributes three memberships. Filtering reduced the output approximately 72-fold while preserving overlap-based recovery. None of the 41 LoCoMotif groups met the suppression condition.
 
 \begin{center}
-\textbf{Table 2.} Full-theme recovery in the long-variant experiment. Each position and change has four fixtures (two lengths by two seeds). Center and tail are pooled.\\[5pt]
-\begin{tabular}{lrrr}\toprule
-Second occurrence & Clusters, $r=2$ & Clusters, $r=4$ & All lengths, $r=2$\\\midrule
-Exact copy & 4/4 & 4/4 & 4/4\\
-First pitch $+3$ & 0/4 & 3/4 & 4/4\\
-First pitch $+12$ & 0/4 & 0/4 & 4/4\\
-Center or tail, $+3$ or $+12$ & 16/16 & 16/16 & 16/16\\
-Every pitch $+12$ & 0/4 & 0/4 & 0/4\\\bottomrule
+\textbf{Table 2.} Pieces with all three exact intervals in one group (out of twelve).\\[4pt]
+\begin{tabular}{lrrrr}\toprule
+ & Short, raw & Short, filtered & Long, raw & Long, filtered\\\midrule
+Clustering & 10 & 10 & 12 & 8\\
+LoCoMotif & 0 & 0 & 0 & 0\\\bottomrule
 \end{tabular}
 \end{center}
-For a single change of 12 units, the full-window RMS distance is $12/\sqrt{w}$ regardless of position. At the two-note seed the same change gives $12/\sqrt{2}$, exceeding both thresholds. Once a prefix is rejected, extensions from that start can be lost. The cluster method nevertheless recovered the unchanged suffix in all four head-change fixtures at each positive tolerance. At width 257 and tolerance two, p95 was 3.194 ms for clusters and 0.086 ms for exhaustive pair counting.
+In four pieces the filtered clustering export still localized all long occurrences under the overlap criterion, but lost the group with their three exact boundaries. A longer aligned window can extend beyond a planted endpoint. The raw index retains those alternative widths for later inspection.
 
-\newpage
-\textbf{Crossed seed experiment.} We repeated all three methods on the Cartesian product of theme lengths 23, 51 and 83 and seeds 1 through 12, including the three original fixtures. For each seed the background and the first six-note motif context are shared across lengths. The scored bass targets are the period-four runs on zero-based half-open intervals $[8,96)$ and $[112,240)$. Each run must match the period and both boundaries. Every method recovered both targets on every fixture. The median number of additional candidate triples per fixture was 508 for each method. This counts competing outputs, including phase shifts and harmonically related periods; their musical validity was not independently annotated.
+Mean per-piece median discovery time was 11.59 ms for clustering and 11.96 ms for LoCoMotif on a single-thread Linux runner (Julia 1.11.6 and Python 3.12). Three timed runs followed a warm-up. These times include preprocessing, discovery and raw output materialization. Filtering, scoring, compilation warm-up and file I/O are excluded. Timing the filtered pipeline end to end would require an additional measurement.
 
-\begin{center}
-\textbf{Table 3.} Longest-only retrieval across paired seeds. The other two methods reached the denominator in every cell. Outside links share the same isolated occurrence within each fixture.\\[3pt]
-\begin{tabular}{rrrr}\toprule
-Theme length & Full theme & Embedded link & Outside links\\\midrule
-23 & 9/12 & 0/12 & 16/24\\
-51 & 6/12 & 0/12 & 16/24\\
-83 & 3/12 & 0/12 & 16/24\\\bottomrule
-\end{tabular}
-\end{center}
-The outside-link counts stayed constant across lengths under paired contexts. Full-theme retrieval declined across these fixtures. With RMS scoring, a long matching suffix can dilute the contribution of a few preceding pitches, allowing an extension beyond the annotated start. The accompanying data record direct RMS, longest qualifying width at the same lag and first shared-group detection for every annotated melody pair.
+\section{Discussion and conclusion}
+The same twelve pieces produced two different assessments of selectivity. With raw groups, LoCoMotif had higher precision and F1. With aligned containment suppression, clustering reported 254 memberships to LoCoMotif's 208 and achieved higher precision and F1. The recovery counts themselves were unchanged. This sensitivity makes the definition of the delivered output part of the experimental task.
 
-\textbf{Tracing representative assignment.} In the 257-note fixture with seed 2 and a three-semitone head change, the first two-note windows at starts 8 and 538 had direct RMS 2.121. At arrival 540 the representative of the earlier occurrence's group (ID 12) lay 4.550 units from the new window. Another representative (ID 223) lay 1.809 units away. The nearest-representative rule assigned the new start to this latter group at tolerance four. The two starts thus diverged at width two despite passing the direct test, and never shared a group along the subsequent extensions. The width-257 latency comparison above times exhaustive pair counting; Figure 2 times exhaustive matching with group construction.
+The filter analysis is retrospective and uses the same fixtures as the raw comparison. The twelve generated sequences have monophonic pitches, two disjoint planted families, random backgrounds, and pitch perturbations with fixed timing. Precision measures selectivity for those annotations. Additional patterns could be musically meaningful. Generalization to expressive timing, overlapping themes, transposition, real scores or other parameter choices requires further evidence. The present comparison supports aligned containment filtering when the objective is to recover both phrase lengths with approximate boundaries. Applications requiring precise segmentation can also expose the suppressed widths.
 
-\textbf{Score excerpt.} We encoded measures 1--4 and 42--45 of Mozart's K.545/I on a sixteenth-note grid using the Mutopia score [4], with sustained pitches expanded and ornaments reduced to the principal note. The excerpts were separated by 16 rest frames. All methods recovered the two annotated opening bass runs. In absolute pitch, none linked the full theme across its return in F major. Lowering the return by five semitones using the known key yielded immediate detection for all three methods. This case tests a supplied transposition and known voices on two excerpts of one score.
-
-\newpage
-\subsection{Short and long phrases in whole-sequence discovery}
-This task measures recovery of planted motif sets from pitch without supplied query positions. Exact boundaries are relevant when an analyst needs to align the three occurrences note by note. The overlap criterion also gives credit to near-boundary intervals. Table 4 reports both views, together with output volume.
-
-\begin{center}
-\textbf{Table 4.} Whole-sequence discovery under fixed settings on twelve synthetic pitch sequences. Precision and recall are averaged over pieces. Timing includes materializing the outputs.\\[5pt]
-\begin{tabular}{lrr}\toprule
-Outcome & Clustering & LoCoMotif\\\midrule
-Short occurrences recovered (IoU $\geq 0.5$) & 36/36 & 3/36\\
-Long occurrences recovered (IoU $\geq 0.5$) & 36/36 & 17/36\\
-All three short occurrences, exact boundaries & 10/12 & 0/12\\
-All three long occurrences, exact boundaries & 12/12 & 0/12\\
-Annotated-target recall (\%) & 100.00 & 27.78\\
-Annotated-target precision (\%) & 0.46 & 10.32\\
-Reported occurrence memberships & 18,363 & 208\\
-Mean per-piece median runtime (ms) & 11.59 & 11.96\\\bottomrule
-\end{tabular}
-\end{center}
-
-Clustering returned groups covering both planted length ranges in every sequence under the overlap criterion. Of its 18,363 reported memberships, 16,608 (90.4\%) were shorter intervals contained in a planted occurrence, and 50 (0.27\%) lay entirely outside the annotated phrases. To check whether these interior windows also preserved the repeated alignment, we translated each window by the distance between planted starts and looked up the resulting interval in the same output group. Of the 16,608 interior memberships, 16,014 had same-offset, same-width counterparts in both other copies of the phrase, 590 in one other copy, and four in neither. These counts describe exported memberships, so a single three-way alignment contributes three observations. They measure agreement with the planted alignment inside each phrase; musical significance of individual fragments remains a separate question. As the precision denominator includes every reported membership, including nested windows, it measures how selective each export is for the two annotated targets.
-
-LoCoMotif produced a considerably smaller output under the chosen settings. Its variable-length sets can represent phrases with timing variation. Table 4 characterizes the two exports for planted boundaries in pitch-only sequences with no timing perturbations. It leaves relative performance on time-warped motifs, real scores, parameter sweeps and ranking of candidates open. Wall times were close in this run, and the measured time is for the complete piece.
-
-\newpage
-\subsection{Retrieval under a fixed inspection budget}
-We applied both incremental clustering and exhaustive grouping to the twelve independent-phrase melodies of Table 4 and the 36 paired nested melodies of Table 3. Both methods received pitches alone, used a two-semitone tolerance, and exported widths 4--48 and 4--128, respectively, for the two fixture families. We applied the same presentation rule to both exports. Hide a shorter group if every occurrence fits at a common offset in a longer group whose starts translate to exactly the same set. An additional occurrence outside the theme thus protects a short group from suppression by that theme. Rank the surviving groups by width times the number of distinct starts minus one, i.e., $w(n-1)$. Break ties by more starts, greater width, then lexicographically earlier starts.
-
-\begin{center}
-\textbf{Table 5.} Pieces with all short and all long occurrences in two distinct groups. Each entry gives clustering / exhaustive grouping. Raw includes every group before suppression.\\[4pt]
-\begin{tabular}{llrrr}\toprule
-Fixture & Criterion & Top 5 & Top 10 & Raw\\\midrule
-Independent (12) & IoU $\geq 0.5$ & 11/9 & 12/12 & 12/12\\
- & Exact bounds & 5/3 & 6/3 & 10/12\\
-Nested (36) & IoU $\geq 0.5$ & 36/34 & 36/36 & 36/36\\
- & Exact bounds & 10/2 & 10/2 & 36/36\\\bottomrule
-\end{tabular}
-\end{center}
-Each annotated occurrence needs a distinct matching interval in its group, including the isolated six-note occurrence. Extra members are allowed. A single displayed group cannot establish both targets. The nested counts aggregate three lengths sharing twelve background contexts. These are descriptive results for one ranking rule.
-
-The six-note target alone had exact matches in all 36 raw nested exports from each method. With clustering, its exact group appeared in the top five in 27 cases and was suppressed in nine. With exhaustive grouping, it appeared in the top five in 18 cases, survived below fifth place in three, and was suppressed in 15. In the 23-note theme with seed 1, both methods indexed the six-note windows at zero-based starts 17, 129 and 223. Both also found seven-note windows at those same starts. Suppression kept the seven-note group, ranked second, and hid the six-note group. All three locations were represented, but the displayed short phrase included one additional note. With exhaustive grouping on the 83-note theme at seed 12, the exact six-note group survived at rank seven. These failures distinguish the effect of suppressing an aligned group from the effect of truncating the ranked list.
-
-\newpage
-\section{Computational cost and limitations}
-At arrival $t$, exhaustive search tests $\sum_{w=2}^{\lfloor t/2\rfloor}(t-2w+1)$ non-overlapping pairs ending at the new observation. Reusing the accumulated squared difference along each separation gives $\Theta(t^2)$ distance work at that arrival and $\Theta(N^3)$ over $N$ arrivals. The counting implementation retains $O(t)$ samples. The grouped variants additionally store occurrence memberships and perform component lookups and unions. On a constant sequence there are $\Theta(N^3)$ qualifying width-and-start triples over the stream. An efficient representation can share membership information across triples.
-
-Incremental clustering has a different cost structure. The active widths, eligible parent starts, child representatives and periodic compression determine work at a given arrival. A repeated theme creates matching suffixes starting at many offsets, even when the surrounding stream is random. Cached member distances reduce arithmetic per extension, while traversals, representative updates and copying still cost time. Compression visits stored nodes periodically. The measurements establish neither an input-independent latency guarantee nor a tight worst-case upper bound for this implementation.
-
-The original latency experiment pairs each theme length with one seed. The crossed experiment expands the retrieval analysis using shared backgrounds across lengths. The six isolated links share three data-generating instances, so their recovery counts cannot support population-level significance claims. The experiment scores prescribed boundaries, whereas a musically acceptable analysis could include an eight-note phrase around a six-note motif. The two queries serve different retrieval needs. Voice labels are given and the bass and melody are processed independently. Joint recovery therefore establishes coexistence in the output under known voice separation. Generalization to mixed audio, unknown voices, expressive timing and unlabelled scores requires further evidence. The discovery precision measures selectivity for planted annotations. Ranking on real music, exhaustive annotation of musically meaningful patterns and the fidelity of parent--child links remain open.
-
-\section{Conclusion}
-Retaining matches at more than one length preserved links from a theme's interior to a separate occurrence of the same motif. Both incremental clustering and exhaustive grouping achieved this on the annotated streams. Exhaustive grouping had lower latency, and the cheaper longest-only rule lost links at the requested boundaries. When query starts were withheld, clustering retained both short and long planted occurrences, with exact boundaries for all three long occurrences in every fixture. Under a five-group inspection budget, clustering recovered both nested targets with overlap credit on every fixture. Exact endpoints were less often visible: a short group could disappear when a longer window shared all of its starts. Exposing the constituent widths of a displayed group would allow an analyst to inspect such boundaries.
-
-\textbf{Reproducibility.} Benchmark source, fixture definitions and manual workflow are at commit \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/f8c394d640ac0cd8e17ceac83414d994be695014/paper/benchmark}{\texttt{f8c394d}}. Tables 1--2 and Figure 2 use \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/46928746382}{Actions run 46928746382, attempt 1}. Table 3 and the representative trace were computed locally with Julia 1.11.6, one thread, using \texttt{registration.jl}. 
-
-Table 4 uses \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/47026485591}{Actions run 47026485591}. Exact boundaries and containment were computed from the emitted group intervals and \texttt{truth.json}. The \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/f63284fbb5b793efaaa1f0a824de5738130a35de/paper/benchmark/blind}{discovery scripts and pinned dependencies} are available at commit \texttt{f63284f}.
-
-Table 5 and the rank traces use \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/47078113790}{Actions run 47078113790, attempt 1}. The artifact includes group intervals, annotations and per-piece scores.
+\textbf{Reproducibility.} The \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/47026485591}{discovery workflow run 47026485591} produced the raw groups used here. The manual \textit{LoCoMotif discovery benchmark} regenerates the fixtures and exports. The script \texttt{filter\_outputs.py} in the blind benchmark directory reads the extracted artifact and reports both exports for each piece.
 
 \small
 \section*{References}
-
 [1] M. Linardi, Y. Zhu, T. Palpanas and E. Keogh. \href{https://helios2.mi.parisdescartes.fr/~themisp/publications/sigmod18-valmod.pdf}{Matrix Profile X: VALMOD---Scalable Discovery of Variable-Length Motifs in Data Series}. ACM SIGMOD, 2018.
 
 [2] D. Van Wesenbeeck, A. Yurtman, W. Meert and H. Blockeel. \href{https://doi.org/10.1007/s10618-024-01032-z}{LoCoMotif: Discovering Time-Warped Motifs in Time Series}. Data Mining and Knowledge Discovery 38, 2276--2305, 2024.
 
-[3] MIREX. \href{https://www.music-ir.org/mirex/wiki/2019:Discovery_of_Repeated_Themes_\%26_Sections}{Discovery of Repeated Themes \& Sections}. Task specification and evaluation procedure, 2019.
-
-[4] W. A. Mozart. \href{https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=998}{Sonata facile, K.545, first movement}. Mutopia edition by Alejandro Sierra, 2013, score 998.
-
-[5] O. Lartillot. \href{https://archives.ismir.net/ismir2005/paper/000082.pdf}{Efficient Extraction of Closed Motivic Patterns in Multi-Dimensional Symbolic Representations of Music}. ISMIR, 2005.
-
+[3] O. Lartillot. \href{https://archives.ismir.net/ismir2005/paper/000082.pdf}{Efficient Extraction of Closed Motivic Patterns in Multi-Dimensional Symbolic Representations of Music}. ISMIR, 2005.
 \end{document}
