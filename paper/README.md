@@ -145,3 +145,21 @@ distinct predicted intervals for every planted occurrence, including the
 isolated short occurrence; extra members are allowed. Both exact endpoints
 and interval IoU ≥ 0.5 are reported. Joint recovery at budget 1 is zero by
 definition; its individual family scores are informative.
+
+### Cluster boundary selection
+
+Run **Cluster boundary selection** manually to compare the published longest
+representative with pitch-based boundary selection on the same fixed-width
+cluster export. Seeds 1–12 reproduce the original pieces; 13–36 are a separate
+set from the same generator. Within each maximal aligned group, keep all
+contained raw boundaries with the same occurrence alignment. Select the raw
+candidate maximizing the sum, over its notes, of four minus the mean squared
+pitch difference across distinct occurrence pairs (semitones squared).
+The cutoff uses the existing two-semitone tolerance. Maximizing this additive
+score lets consistent interior notes offset an isolated variation. Ties favor
+longer, then earlier intervals. Each maximal group remains one displayed item;
+incomparable maximal groups may share alternatives. The expand score counts
+accessible unique raw boundaries. Truth is used only to score and diagnose.
+The artifact contains item-to-alternative mappings, per-piece scores, and
+left/right overhangs with per-note pairwise RMS for maximal groups covering
+the exact annotated long trio. This experiment uses scalar aligned groups.

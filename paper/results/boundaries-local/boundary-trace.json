@@ -1,0 +1,83 @@
+[
+  {
+    "case": "seed-03",
+    "left": 0,
+    "right": 1,
+    "left_rms": [],
+    "right_rms": [
+      8.641
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-05",
+    "left": 0,
+    "right": 1,
+    "left_rms": [],
+    "right_rms": [
+      4.243
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-06",
+    "left": 0,
+    "right": 1,
+    "left_rms": [],
+    "right_rms": [
+      2.449
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-12",
+    "left": 0,
+    "right": 2,
+    "left_rms": [],
+    "right_rms": [
+      5.888,
+      7.257
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-15",
+    "left": 0,
+    "right": 1,
+    "left_rms": [],
+    "right_rms": [
+      3.559
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-17",
+    "left": 0,
+    "right": 1,
+    "left_rms": [],
+    "right_rms": [
+      7.118
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-20",
+    "left": 0,
+    "right": 1,
+    "left_rms": [],
+    "right_rms": [
+      6.683
+    ],
+    "selected_exact": true
+  },
+  {
+    "case": "seed-27",
+    "left": 1,
+    "right": 0,
+    "left_rms": [
+      2.16
+    ],
+    "right_rms": [],
+    "selected_exact": true
+  }
+]

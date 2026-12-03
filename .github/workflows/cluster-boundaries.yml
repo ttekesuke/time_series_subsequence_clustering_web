@@ -1,0 +1,36 @@
+name: Cluster boundary selection
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NUMBA_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.6'
+      - run: python -m pip install -r paper/benchmark/blind/requirements.txt
+      - name: Generate original and fresh pieces
+        run: python paper/benchmark/blind/benchmark.py generate "$RUNNER_TEMP/discovery" --seeds 36
+      - name: Discover with incremental clustering
+        run: julia --startup-file=no --threads=1 paper/benchmark/blind/clusters.jl "$RUNNER_TEMP/discovery"
+      - name: Score planted motif families
+        run: |
+          python paper/benchmark/blind/boundaries.py "$RUNNER_TEMP/discovery" | tee "$RUNNER_TEMP/discovery/summary.txt"
+          cat "$RUNNER_TEMP/discovery/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+          python -m pip freeze > "$RUNNER_TEMP/discovery/packages.txt"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cluster-boundaries-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/discovery/
+          if-no-files-found: error
