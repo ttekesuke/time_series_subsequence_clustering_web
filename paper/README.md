@@ -120,3 +120,28 @@ I/O and scoring. Each piece is processed three times; scores.csv reports the
 median in milliseconds. The workflow summary averages per-piece scores and
 times. The artifact includes pitches, ground truth, predicted groups, package
 versions and timings for independent inspection.
+
+### Ranked motif retrieval (manual workflow)
+
+**Ranked motif retrieval** runs the same two-semitone incremental and exhaustive
+all-length group detectors on the 12 independent-phrase fixtures of Table 4
+(export widths 4–48) and the melody of the paired Table 3 fixtures (12 seeds
+at each theme length 23, 51 and 83, export widths 4–128). In the latter,
+both themes contain the six-note target and a third occurrence is isolated.
+The three lengths reuse each seed's context. Only pitches enter discovery.
+
+For ranking, both exports use identical rules. A group is hidden when all
+its occurrences are covered by a longer group at the same relative offset
+with exactly the same occurrence set after translation. Additional isolated
+occurrences therefore prevent suppression by that longer group. Sort by
+width × (number of distinct starts − 1), then by more starts, greater width,
+and lexicographically earlier starts. This fixed heuristic favors the number
+of repeated notes; it uses no annotations.
+
+The summary counts pieces with both complete families in distinct groups.
+rank-scores.csv also records short and long separately, raw and retained group
+counts, and budgets 1, 5, 10 or all (unfiltered export). Full recovery requires
+distinct predicted intervals for every planted occurrence, including the
+isolated short occurrence; extra members are allowed. Both exact endpoints
+and interval IoU ≥ 0.5 are reported. Joint recovery at budget 1 is zero by
+definition; its individual family scores are informative.

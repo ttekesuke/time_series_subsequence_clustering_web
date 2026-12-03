@@ -1,0 +1,27 @@
+name: Ranked motif retrieval
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.6'
+      - run: python paper/benchmark/blind/benchmark.py generate "$RUNNER_TEMP/ranked"
+      - run: julia --startup-file=no --threads=1 paper/benchmark/blind/ranked.jl "$RUNNER_TEMP/ranked"
+      - name: Score ranked groups
+        shell: bash
+        run: |
+          python paper/benchmark/blind/ranked.py "$RUNNER_TEMP/ranked" | tee "$RUNNER_TEMP/ranked/summary.txt"
+          cat "$RUNNER_TEMP/ranked/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ranked-motifs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ranked/
