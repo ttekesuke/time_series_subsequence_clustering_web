@@ -1,6 +1,6 @@
 # 可変長反復の逐次延長とクラスタ構造化
 
-[English paper (PDF): Discovering Short and Long Repeated Phrases in Symbolic Pitch Sequences](motif-discovery.pdf) · [LaTeX source](motif-discovery.tex)
+[English paper (PDF): Discovering Short and Long Repeated Phrases in Symbolic Pitch Sequences](motif-discovery.pdf) · [LaTeX source](motif-discovery.tex) · [日本語版（PDF）](motif-discovery-ja.pdf)
 
 [先行研究と研究課題](related-work.md) ／ [実験結果の保存方法](results/README.md)
 
