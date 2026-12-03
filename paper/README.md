@@ -84,3 +84,39 @@ unknown_lengths.csv の hit は指定した二つの開始位置が同じ長さ�
 比較法は全ての位置差について差の二乗の累積和を逐次更新する。ある開始位置ペアの任意幅の距離は2回の配列参照と減算で求まる。問い合わせ時に、指定された4出現の間だけで、前の幅で同じ組にいたものから閾値内のペアを連結する。分かれた組は再結合しない。近さの連鎖で直接距離が閾値外の2出現も同じ組になりうる。クラスタ法は全系列で作った代表列ベースの木から4出現を読み出す。両者のグループ定義と事前の仕事量は異なる。全ラグ累積和は到着済みの長さtに対し更新O(t)、保持O(t²)。時間は各実行の更新p95と最終履歴の読み出し1回を別々に記録する。直前にも逐次照会した状態での計時である。
 
 [入力系列と局所実測](results/prefix-local/)の streams.csv は音列とA〜Dの開始位置（0始まり）を含む。prefix_branches.csv は1行1方式・1入力。full_history は最終時点の全幅・全ペアの一致、live_history はそれぞれの幅が出そろった時点での一致を表す。全体から未知の出現を列挙する速度や、すべてのデータに対する木の正しさはこの実験の対象外。
+
+### Blind approximate motif discovery
+
+Run **LoCoMotif discovery benchmark** manually on GitHub Actions. Each of 12
+seeded monophonic pieces contains two independent phrases (6–10 and 23–41
+notes), each inserted three times in random order among random pitches.
+Each occurrence changes pitches by one semitone at distinct positions. Both
+detectors receive only pitches. Seeds, starts, family count and planted lengths
+are unavailable to the discovery calls. There is no branch score.
+
+The Julia manager ingests notes sequentially with its fixed two-semitone RMS
+radius and exports occurrence groups with widths 4–48, including nested
+groups. LoCoMotif 0.2.0 analyzes the entire piece, globally z-normalized, with
+representative lengths 4–48, rho 0.7, time warping enabled, zero overlap and
+no limit on the number of sets. Warped occurrences can have different widths.
+These fixed settings compare two complete discovery procedures on pitch
+perturbations; the fixture does not test tempo changes or transpositions.
+
+For each predicted and planted group, one-to-one interval matching counts
+occurrences with intersection-over-union at least 0.5 (zero-based, end
+exclusive). At least two matched occurrences are required to identify a
+repeat. A second one-to-one assignment between groups maximizes credited
+occurrences. In scores.csv, short and long are recovered occurrence counts
+(out of three each). Recall divides total credit by six; precision divides it
+by all reported occurrence memberships, including unmatched or redundant
+groups. F1 is their harmonic mean. Unplanted patterns can occur by chance:
+precision measures how selective the output is for the two annotated targets.
+The full cluster tree naturally emits many overlapping windows; the score
+describes the exported groups without a learned ranking or pruning stage.
+
+The one-thread wall time includes preprocessing, discovery, and materializing
+all output groups, after one warm-up per detector. It excludes imports, file
+I/O and scoring. Each piece is processed three times; scores.csv reports the
+median in milliseconds. The workflow summary averages per-piece scores and
+times. The artifact includes pitches, ground truth, predicted groups, package
+versions and timings for independent inspection.

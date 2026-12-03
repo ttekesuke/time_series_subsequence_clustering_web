@@ -1,0 +1,5 @@
+dtai-locomotif==0.2.0
+numpy==1.26.4
+numba==0.60.0
+scipy==1.13.1
+matplotlib==3.9.4
