@@ -10,7 +10,7 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-A melody can contain a short recurring phrase and a longer recurring theme at different positions. We ask whether a detector given only the pitches can recover both sets of occurrences under small pitch changes. We evaluate incremental subsequence clustering and LoCoMotif on twelve synthetic monophonic sequences. Clustering recovered all 36 short and 36 long occurrences at an interval intersection-over-union threshold of 0.5, among 18,363 reported occurrence memberships. LoCoMotif recovered 3 short and 17 long occurrences among 208 memberships. A common annotation-free filter retained maximal groups with the same occurrence alignment. Clustering then returned 254 memberships with unchanged overlap recovery, raising mean per-piece F1 from 0.009 to 0.459. LoCoMotif retained its 208 memberships and mean F1 of 0.150. Filtering reduced exact-boundary recovery for the long phrase from twelve pieces to eight for clustering. These results quantify how the choice of output intervals affects an approximate motif discovery task.
+A melody can contain a short recurring phrase and a longer recurring theme at different positions. We ask whether a detector given only the pitches can recover both sets of occurrences under small pitch changes. We evaluate incremental subsequence clustering and LoCoMotif on twelve synthetic monophonic sequences. Clustering recovered all 36 short and 36 long occurrences at an interval intersection-over-union threshold of 0.5, among 18,363 reported occurrence memberships. LoCoMotif recovered 3 short and 17 long occurrences among 208 memberships. A common annotation-free filter retained maximal groups with the same occurrence alignment. Clustering then returned 254 memberships with unchanged overlap recovery, raising mean per-piece F1 from 0.009 to 0.459. LoCoMotif retained its 208 memberships and mean F1 of 0.150. Filtering reduced exact-boundary recovery for the long phrase from twelve pieces to eight for clustering. On 24 additional sequences from the same generator, selecting cluster boundaries by pitch agreement increased exact recovery from 14 to 19 pieces for short phrases and from 18 to 22 for long phrases, with the same number of displayed groups.
 \end{abstract}
 
 \section{Introduction}
@@ -90,12 +90,35 @@ In four pieces the filtered clustering export still localized all long occurrenc
 
 Mean per-piece median discovery time was 11.59 ms for clustering and 11.96 ms for LoCoMotif on a single-thread Linux runner (Julia 1.11.6 and Python 3.12). Three timed runs followed a warm-up. These times include preprocessing, discovery and raw output materialization. Filtering, scoring, compilation warm-up and file I/O are excluded. Timing the filtered pipeline end to end would require an additional measurement.
 
+\section{Choosing a representative boundary within each cluster alignment}
+The four losses in Table 2 motivated a follow-up on the clustering export. In each case the retained window extended past the right endpoint of the long phrase. Three windows added one note; the pairwise RMS pitch discrepancies across the three copies at that note were 8.64, 4.24 and 2.45 semitones. The fourth added two notes with discrepancies of 5.89 and 7.26. Strong agreement earlier in a long window can dilute disagreement at its endpoint.
+
+For each maximal aligned group, keep its contained raw candidates with identical relative start offsets as alternative boundaries. The list still displays one entry per maximal group. For an entry with $n$ occurrences, let $x_{ij}$ denote the pitch of occurrence $i$ at aligned position $j$. For each existing candidate interval $I$ in these coordinates compute
+\[
+S(I)=\sum_{j\in I}\left(r^2-\frac{1}{\binom{n}{2}}\sum_{i<k}(x_{ij}-x_{kj})^2\right),\qquad r=2\text{ semitones}.
+\]
+Display the candidate with greatest score, breaking ties by greater length and then earlier start. Adding a position increases the score when its mean squared discrepancy is below four. Scoring the full interval allows a candidate to span an isolated pitch variation. The selector uses the original pitches and the cluster intervals; labels enter only at evaluation. Each displayed entry retains links to its alternatives.
+
+\begin{center}
+\textbf{Table 3.} Exact recovery in the clustering export. Each cell counts pieces with all three planted intervals of that family in a single group. The last column includes every accessible alternative.\\[4pt]
+\begin{tabular}{llrrr}\toprule
+Pieces & Phrase & Longest & Pitch-selected & With alternatives\\\midrule
+Original 12 & Short & 10 & 10 & 10\\
+            & Long  & 8 & 12 & 12\\
+Additional 24 & Short & 14 & 19 & 20\\
+              & Long  & 18 & 22 & 22\\\bottomrule
+\end{tabular}
+\end{center}
+The original twelve pieces served as the diagnostic set. Seeds 13--36 supplied 24 additional pieces under the same generation procedure and fixed selection rule. Both representative policies displayed 99 entries over the original pieces and 195 over the additional pieces. Both recovered all 36 and 72 occurrences per family, respectively, under the overlap criterion. Across the additional pieces, pitch selection recovered five additional exact short families and four additional exact long families, preserving every exact success of the longest policy. One more short family could be retrieved by expanding an entry. The remaining four short and two long families lacked a single raw group covering all three exact intervals. This follow-up evaluates boundary selection on the fixed-width cluster export only.
+
 \section{Discussion and conclusion}
 The same twelve pieces produced two different assessments of selectivity. With raw groups, LoCoMotif had higher precision and F1. With aligned containment suppression, clustering reported 254 memberships to LoCoMotif's 208 and achieved higher precision and F1. The recovery counts themselves were unchanged. This sensitivity makes the definition of the delivered output part of the experimental task.
 
-The filter analysis is retrospective and uses the same fixtures as the raw comparison. The twelve generated sequences have monophonic pitches, two disjoint planted families, random backgrounds, and pitch perturbations with fixed timing. Precision measures selectivity for those annotations. Additional patterns could be musically meaningful. Generalization to expressive timing, overlapping themes, transposition, real scores or other parameter choices requires further evidence. The present comparison supports aligned containment filtering when the objective is to recover both phrase lengths with approximate boundaries. Applications requiring precise segmentation can also expose the suppressed widths.
+The filter analysis is retrospective and uses the same fixtures as the raw comparison. The twelve generated sequences have monophonic pitches, two disjoint planted families, random backgrounds, and pitch perturbations with fixed timing. Precision measures selectivity for those annotations. Additional patterns could be musically meaningful. Generalization to expressive timing, overlapping themes, transposition, real scores or other parameter choices requires further evidence. The present comparison supports aligned containment filtering when the objective is to recover both phrase lengths with approximate boundaries. For precise segmentation, the follow-up favors scoring the existing candidate boundaries by pitch agreement and preserving access to alternatives. The additional seeds test repeatability within the same synthetic distribution.
 
 \textbf{Reproducibility.} The \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/47026485591}{discovery workflow run 47026485591} produced the raw groups used here. The manual \textit{LoCoMotif discovery benchmark} regenerates the fixtures and exports. The script \texttt{filter\_outputs.py} in the blind benchmark directory reads the extracted artifact and reports both exports for each piece.
+
+The \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/actions/runs/47142072304}{Cluster boundary selection workflow, run 47142072304}, generated Table 3, the per-piece paired scores, and the overhang diagnostics.
 
 \small
 \section*{References}
