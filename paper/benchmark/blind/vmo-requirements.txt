@@ -1,0 +1,6 @@
+vmo==0.30.5
+numpy==2.3.5
+scipy==1.17.0
+# Imported by the authors' analysis package on initialization.
+librosa==1.0.1
+scikit-learn==1.8.0

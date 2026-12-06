@@ -9,12 +9,12 @@ from collections import defaultdict
 from pathlib import Path
 
 
-def generate(root, seeds):
+def generate(root, seeds, long_range=(23, 41)):
     (root / "notes").mkdir(parents=True)  # require a fresh output directory
     truth = {}
     for seed in range(1, seeds + 1):
         rng = random.Random(seed)
-        lengths = {"short": rng.randint(6, 10), "long": rng.randint(23, 41)}
+        lengths = {"short": rng.randint(6, 10), "long": rng.randint(*long_range)}
         templates = {k: rng.choices(range(45, 83), k=w) for k, w in lengths.items()}
         order = list(lengths) * 3
         rng.shuffle(order)
