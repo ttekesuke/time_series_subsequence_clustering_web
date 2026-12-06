@@ -335,7 +335,6 @@ mutable struct Manager <: AbstractClusterManager
   integer_scale_prefix::Int
 
   cluster_spans::Vector{CompressedClusterSpan} # canonical physical cluster storage
-  span_by_cluster_id::Vector{CompressedClusterSpan} # ID + 1 indexes the current physical span
   cluster_horizon::Int # number of time points incorporated into cluster state
   physical_compression::Bool
   cluster_id_counter::Int
@@ -629,9 +628,6 @@ function _isolate_cluster_ref!(
 
   if offset < n
     suffix = _slice_span(span, offset + 1, n, original_children)
-    for id in suffix.cluster_ids
-      mgr.span_by_cluster_id[id + 1] = suffix
-    end
     current.children = CompressedClusterSpan[suffix]
   else
     current.children = copy(original_children)
@@ -640,15 +636,11 @@ function _isolate_cluster_ref!(
   replacement = current
   if offset > 1
     prefix = _slice_span(span, 1, offset - 1, CompressedClusterSpan[current])
-    for id in prefix.cluster_ids
-      mgr.span_by_cluster_id[id + 1] = prefix
-    end
     replacement = prefix
   end
 
   _record_compressed_span_replace!(mgr, container, container_index, span)
   container[container_index] = replacement
-  mgr.span_by_cluster_id[only(current.cluster_ids) + 1] = current
   ref.span = current
   ref.offset = 1
   return ref
@@ -745,7 +737,6 @@ function _add_child_cluster!(
   # undone before the parent state is restored.
   parent.span.children = sort!(vcat(parent.span.children, child);
     by=span -> span.cluster_ids[1])
-  push!(mgr.span_by_cluster_id, child)
   return SpanClusterRef(child, 1)
 end
 
@@ -763,7 +754,6 @@ function _add_root_cluster!(
     0,
     mgr.cluster_horizon,
   )
-  push!(mgr.span_by_cluster_id, root)
   push!(mgr.cluster_spans, root)
   sort!(mgr.cluster_spans; by=span -> span.cluster_ids[1])
   return SpanClusterRef(root, 1)
@@ -802,18 +792,15 @@ function _can_merge_spans(
   return true
 end
 
-function _normalize_span!(mgr::Manager, span::CompressedClusterSpan)::Nothing
+function _normalize_span!(span::CompressedClusterSpan)::Nothing
   for child in span.children
-    _normalize_span!(mgr, child)
+    _normalize_span!(child)
   end
   sort!(span.children; by=child -> child.cluster_ids[1])
 
   while length(span.children) == 1
     child = span.children[1]
     _can_merge_spans(span, child) || break
-    for id in child.cluster_ids
-      mgr.span_by_cluster_id[id + 1] = span
-    end
     span.window_max = child.window_max
     span.cluster_ids = vcat(span.cluster_ids, child.cluster_ids)
     span.versions = vcat(span.versions, child.versions)
@@ -827,7 +814,7 @@ end
 
 function _normalize_cluster_store!(mgr::Manager)::Nothing
   for span in mgr.cluster_spans
-    _normalize_span!(mgr, span)
+    _normalize_span!(span)
   end
   sort!(mgr.cluster_spans; by=span -> span.cluster_ids[1])
   return nothing
@@ -913,7 +900,6 @@ function Manager(
     Dict{Int,Int}(),
     0,
     cluster_spans,
-    copy(cluster_spans), # initially empty or a single root with ID zero
     min(length(data), min_window_size),
     Bool(physical_compression),
     cluster_id_counter,
@@ -980,7 +966,6 @@ function _initialize_root_cluster_if_ready!(mgr::Manager)::Bool
     0,
     mgr.min_window_size,
   ))
-  push!(mgr.span_by_cluster_id, only(mgr.cluster_spans))
   mgr.cluster_horizon = mgr.min_window_size
   mgr.cluster_id_counter = max(mgr.cluster_id_counter, 1)
   mgr.updated_cluster_ids_per_window_for_calculate_distance[mgr.min_window_size] = Set([0])
@@ -2136,9 +2121,6 @@ function rollback!(mgr::Manager)
 
     elseif entry isa PJCompressedSpanReplace
       entry.container[entry.index] = entry.old_span
-      for id in entry.old_span.cluster_ids
-        mgr.span_by_cluster_id[id + 1] = entry.old_span
-      end
 
     elseif entry isa PJHashSetKeyDist
       if entry.old_value === nothing
@@ -2187,7 +2169,6 @@ function rollback!(mgr::Manager)
   if mgr.snapshot_state !== nothing
     mgr.tasks = mgr.snapshot_state.tasks
     mgr.cluster_id_counter = mgr.snapshot_state.cluster_id_counter
-    resize!(mgr.span_by_cluster_id, mgr.cluster_id_counter)
     mgr.updated_cluster_ids_per_window_for_calculate_distance = mgr.snapshot_state.updated_dist_ids
     mgr.updated_cluster_ids_per_window_for_calculate_quantities = mgr.snapshot_state.updated_quant_ids
     mgr.cluster_spans = mgr.snapshot_state.cluster_spans
@@ -3354,10 +3335,10 @@ function clustering_subsequences_incremental!(
   empty!(mgr.tasks)
 
   for task in current_tasks
-    keys_to_parent = task.keys
+    keys_to_parent = copy(task.keys)
     length0 = task.length
-    span = mgr.span_by_cluster_id[last(keys_to_parent) + 1]
-    parent = SpanClusterRef(span, length0 - span.window_min + 1)
+    parent = _find_cluster_ref(mgr, keys_to_parent)
+    parent === nothing && continue
 
     new_length = length0 + 1
     latest_start = data_index - new_length + 1
@@ -3504,7 +3485,7 @@ function process_existing_clusters!(
       latest_seq,
     )
     push!(mgr.tasks, ClusterTask(
-      vcat(keys_to_parent, best_cluster_id),
+      vcat(copy(keys_to_parent), [best_cluster_id]),
       new_length,
       member_distances,
       representative_squared_distance,
@@ -3609,7 +3590,7 @@ function process_new_clusters!(
       latest_seq,
     )
     push!(mgr.tasks, ClusterTask(
-      vcat(keys_to_parent, new_cluster_id),
+      vcat(copy(keys_to_parent), [new_cluster_id]),
       new_length,
       member_distances,
       representative_squared_distance,
