@@ -156,6 +156,15 @@ function _assert_lossless_compression(prod)
   rows = _ProdPCM.logical_virtual_nodes(prod)
   ids = [row.cluster_id for row in rows]
   @test length(ids) == length(unique(ids))
+  @test length(prod.span_by_cluster_id) == length(ids)
+  @test all(rows) do row
+    span = prod.span_by_cluster_id[row.cluster_id + 1]
+    span.cluster_ids[row.window_size - span.window_min + 1] == row.cluster_id
+  end
+  for task in prod.tasks
+    parent = _ProdPCM._find_cluster_ref(prod, task.keys)
+    @test parent.span === prod.span_by_cluster_id[last(task.keys) + 1]
+  end
   @test all(span -> length(span.cluster_ids) == length(span.versions) == length(span.fit_limits), spans)
 end
 
