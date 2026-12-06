@@ -58,3 +58,5 @@
 - [test/cluster_storage_encapsulation.jl](../../../test/cluster_storage_encapsulation.jl)
 
 [analyse](../actions/analyse.md) · [metrics](metrics.md) · [clustersroll](clustersroll.md) · [AI向け](../../ai/domains/clusters.md) · [目次](../README.md)
+
+親と子の代表系列の先頭が一致するかを子ごとに記録します。親子の代表がともに前回と同じ版なら、一致・不一致の結果を再利用します。代表の平均と所属判定は従来どおり更新します。

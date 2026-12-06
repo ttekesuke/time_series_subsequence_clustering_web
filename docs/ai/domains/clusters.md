@@ -40,3 +40,5 @@
 - [test/cluster_storage_encapsulation.jl](../../../test/cluster_storage_encapsulation.jl)
 
 [analyse](../actions/analyse.md) · [metrics](metrics.md) · [clustersroll](clustersroll.md) · [人間向け](../../human/domains/clusters.md) · [目次](../README.md)
+
+通常更新の `_can_extend_representative_distance` は、子IDごとに親の版・子の版・先頭一致の真偽を `Manager.prefix_matches` に保持する。タスクの代表版が古ければ差分更新を禁止する。シミュレーション中はロールバックによるIDと版の再利用に備えて、このキャッシュの読み書きを迂回する。

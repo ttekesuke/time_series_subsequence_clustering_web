@@ -595,3 +595,26 @@ end
     for cluster in values(same_window)
   )
 end
+
+@testset "Representative prefix reuse and invalidation" begin
+  pcm = _ProdPCM
+  mgr = pcm.Manager([[0.0], [1.0]], 0.0, 2)
+  parent = pcm.TreeClusterRef(1, pcm._new_cluster_node([0], [[0.0], [1.0]]))
+  child = pcm.TreeClusterRef(2, pcm._new_cluster_node([0], [[0.0], [1.0], [2.0]]))
+  task(v) = pcm.ClusterTask([1], 2, Dict{Int,Float64}(), 0.0, v)
+  check(v) = pcm._can_extend_representative_distance(mgr, task(v), parent, child)
+  @test check(0)
+  @test mgr.prefix_matches[2] == (0, 0, true)
+  child.node.as[1] = [4.0]
+  child.node.version += 1
+  @test !check(0)
+  @test mgr.prefix_matches[2] == (0, 1, false)
+  parent.node.as[1] = [4.0]
+  parent.node.version += 1
+  @test !check(0)
+  @test check(1)
+  pcm.start_transaction!(mgr)
+  @test check(1)
+  pcm.rollback!(mgr)
+  @test mgr.prefix_matches[2] == (1, 1, true)
+end

@@ -343,6 +343,8 @@ mutable struct Manager <: AbstractClusterManager
   updated_cluster_ids_per_window_for_calculate_distance::Dict{Int,Set{Int}}
   updated_cluster_ids_per_window_for_calculate_quantities::Dict{Int,Set{Int}}
 
+  # One prefix comparison per child, keyed by the two representative versions.
+  prefix_matches::Dict{Int,Tuple{Int,Int,Bool}}
   cluster_distance_cache::Dict{Int,Dict{Tuple{Int,Int},Float64}}
   cluster_quantity_cache::Dict{Int,Dict{Int,Float64}}
   cluster_complexity_cache::Dict{Int,Dict{Int,Float64}}
@@ -904,6 +906,7 @@ function Manager(
     ClusterTask[],
     updated_dist,
     updated_qty,
+    Dict{Int,Tuple{Int,Int,Bool}}(),
     dist_cache,
     qty_cache,
     comp_cache,
@@ -3257,19 +3260,34 @@ function _member_squared_distances_for_node(
   return result
 end
 
-@inline function _can_extend_representative_distance(
-  task::ClusterTask,
-  parent::AbstractClusterRef,
-  child::AbstractClusterRef,
-)::Bool
+function _representative_prefix_matches(parent::AbstractClusterRef, child::AbstractClusterRef)::Bool
   parent_as = _cluster_as_view(parent)
   child_as = _cluster_as_view(child)
   length(child_as) == length(parent_as) + 1 || return false
-  task.representative_version == _cluster_version(parent) || return false
   @inbounds for i in eachindex(parent_as)
     parent_as[i] == child_as[i] || return false
   end
   return true
+end
+
+function _can_extend_representative_distance(
+  mgr::Manager, task::ClusterTask, parent::AbstractClusterRef, child::AbstractClusterRef,
+)::Bool
+  parent_version = _cluster_version(parent)
+  task.representative_version == parent_version || return false
+
+  # Rollback can reuse both IDs and version numbers for different representatives.
+  mgr.recording_mode && return _representative_prefix_matches(parent, child)
+
+  child_id = _cluster_id(child)
+  child_version = _cluster_version(child)
+  cached = get(mgr.prefix_matches, child_id, nothing)
+  if cached !== nothing && cached[1] == parent_version && cached[2] == child_version
+    return cached[3]
+  end
+  matches = _representative_prefix_matches(parent, child)
+  mgr.prefix_matches[child_id] = (parent_version, child_version, matches)
+  return matches
 end
 
 function _extended_representative_squared_distance(
@@ -3279,8 +3297,8 @@ function _extended_representative_squared_distance(
   child::AbstractClusterRef,
   latest_seq::PolySeq,
 )::Float64
-  if _can_extend_representative_distance(task, parent, child)
-    d = min_avg_distance(mgr, _cluster_as(child)[end], latest_seq[end])
+  if _can_extend_representative_distance(mgr, task, parent, child)
+    d = min_avg_distance(mgr, _cluster_as_view(child)[end], latest_seq[end])
     return task.representative_squared_distance + d * d
   end
   return squared_euclidean_distance(mgr, _cluster_as(child), latest_seq)
