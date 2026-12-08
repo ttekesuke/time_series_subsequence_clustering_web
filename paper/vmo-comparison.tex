@@ -1,0 +1,88 @@
+\pdfoutput=1
+\documentclass[10pt]{article}
+\pdfmapfile{+cm.map}
+\usepackage[margin=.85in]{geometry}
+\usepackage{booktabs,amsmath,graphicx,xcolor,hyperref}
+\hypersetup{colorlinks=true,urlcolor=teal,linkcolor=black}
+\title{Recovering Phrase Boundaries at Unknown Lengths in Symbolic Pitch Streams}
+\author{Takuya Shimizu\\Independent Researcher}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+An analyst may want to retrieve a short figure even while a longer phrase is repeating. We study a sequential clustering procedure that tests the newest two-note window at every arrival and extends previously matched groups. We compare it with the Variable Markov Oracle (VMO) using synthetic monophonic pitch sequences, withholding motif locations, counts and maximum lengths. On 36 pieces with three occurrences of each of two phrases, clustering recovered all three exact long-phrase boundaries in 34 pieces, compared with 16 for information-rate-selected VMO. The corresponding results on 12 pieces with longer phrases were 11 and 8. Both comparisons use the same annotation-free boundary selection. VMO produced fewer candidates and achieved higher annotation-based F1 in both suites. On the longer suite, mean discovery times were 312 ms for clustering and 40 ms for adaptive VMO. A nine-note diagnostic identifies one approximate leap that two-note clustering recovers and the reference VMO extractor misses. The results characterize a trade-off between boundary availability, candidate volume and computation under fixed-timing pitch variation.
+\end{abstract}
+\section{Introduction}
+Consider a recurring theme whose interior contains a short ascending leap. At the arrival of the leap's second note, two questions are relevant: does the theme continue, and has this particular leap occurred elsewhere? A detector can preserve evidence for both by extending existing groups and opening a new two-note comparison at every position. Doing this throughout a long recurrence also generates many partially overlapping answers.
+
+We ask how often these answers contain the intended phrase at its original boundaries, and what it costs to retain them. VMO provides a direct comparator: it accepts approximate feature matches and returns variable-length occurrence groups without a supplied maximum motif length. We compare outputs after the complete piece, then trace a single online decision. The aggregate experiment tests two disjoint planted families. The diagnostic separately tests a two-note return. Neither experiment presupposes that an annotated phrase is perceptually salient.
+
+\section{Related work}
+Lartillot [1] identified the redundancy of embedded repetitions in symbolic music and the importance of an additional occurrence outside a longer pattern. Wang and Dubnov [2] built a Variable Markov Oracle for approximate repetition discovery in audio. Wang, Hsu and Dubnov [3] applied its suffix structure to musical pattern discovery. LoCoMotif [4] also returns motif sets and permits time warping within a selected length range. Here the common task is discovery with no maximum length parameter, which motivates the comparison with VMO. Our contribution is an empirical comparison of two ways of retaining evidence for multiple lengths and a trace of where their decisions diverge.
+
+\newpage
+\section{Detection and output selection}
+\textbf{Incremental clustering.} Each logical node stores a width, occurrence starts and a pointwise mean pitch sequence. Each child extends its parent's width by one. Active tasks carry comparisons from the preceding update. At width $w$, the scalar distance is $\sqrt{\sum_{j=1}^{w}(x_j-y_j)^2/w}$ with a two-semitone tolerance. Group assignments depend on arrival order. A match between completed windows need not survive earlier assignments. The following pseudocode describes the logical update.
+\begin{verbatim}
+Append the pitch and take the previous update's extension tasks.
+For each task, form the window one note longer.
+  With existing children, compare against their representatives;
+    choose the closest admissible child (ties use cluster ID).
+  Without children, compare eligible extended parent occurrences;
+    group qualifying starts with the latest start.
+  Record singleton branches as needed. Queue qualifying extensions.
+Compare the newest two-note window with the two-note roots.
+  Join the closest admissible root and queue an extension,
+    or create a root for this first occurrence.
+Update affected representatives and retain the occurrence starts.
+\end{verbatim}
+\textbf{VMO.} We used the authors' Python implementation (vmo 0.30.5), incremental suffix construction and one-dimensional Euclidean pitch distances. Each new state records a suffix link to an earlier endpoint and the length of a repeated suffix. The reference extractor traverses states backwards and groups endpoints using suffix and reverse-suffix links. A group of width $w$ ending at state $e$ gives the zero-based half-open interval $[e-w,e)$. Fixed VMO uses a strict threshold of 2.5, accepting integer pitch differences up to two. Adaptive VMO selects a threshold for each completed piece by cumulative information rate from $0.5,1.5,\ldots,6.5$, then rebuilds the oracle. This search uses no labels. A single-note threshold and a window RMS tolerance define different similarity models.
+
+\textbf{Common output rule.} Each detector exports groups of width at least four with at least one pair of nonoverlapping occurrences; there is no upper bound. Group candidates whose ordered starts have identical relative offsets. Within each bucket, take each maximal interval group and consider its contained candidates as alternative boundaries. At aligned position $j$, let $D_j$ be the mean squared pitch difference across all pairs of occurrences. Select the candidate maximizing $\sum_j(4-D_j)$ over its interval, preferring longer and then earlier candidates on ties. This rewards extension where the occurrences continue to agree. We report these representatives and separately examine the raw outputs.
+
+\section{Evaluation}
+Each piece contains one short template (6--10 notes) and one long template (23--41 notes for seeds 1--36, or 81--129 notes for a second suite reusing seed IDs 1--12). Template and background pitches are sampled uniformly from 45--82. Each template occurs three times. Every fifth note is perturbed by one semitone with random sign and an occurrence-specific offset. The six disjoint copies appear in shuffled order, preceded by 10--21 background notes each and followed by 16 final notes. Both detectors receive pitches alone.
+
+Within each predicted/annotated group pair we maximize the one-to-one count of occurrences with interval intersection-over-union at least 0.5. A pair needs two matched occurrences to score. A second one-to-one assignment maximizes total credit across groups. Precision divides credited occurrences by reported interval memberships; recall divides by six. F1 is their harmonic mean, averaged by piece. Exact recovery counts pieces where one group includes all three correct intervals of a family, allowing extra members.
+
+\newpage
+\section{Results}
+\begin{center}\small
+\begin{tabular}{llrrrrrr}\toprule
+Long length & Method & Groups & Short hits & Long hits & Exact S/L & Precision & F1\\\midrule
+23--41 & Clusters &294&108&108&29/34&.303&.460\\
+ &VMO fixed&186&104&105&15/14&.508&.647\\
+ &VMO adaptive&118&106&107&15/16&.730&.823\\\midrule
+81--129 &Clusters&146&36&36&11/11&.180&.303\\
+ &VMO fixed&100&33&34&5/4&.252&.393\\
+ &VMO adaptive&39&31&35&6/8&.657&.752\\\bottomrule
+\end{tabular}\\[4pt]
+Table 1. Selected groups. Hits are occurrences (108 or 36 possible per family). Exact S/L gives two piece counts, short then long (36 or 12 possible each).
+\end{center}
+On the 36-piece suite the long phrase's approximate location was recovered nearly equally often by clustering and adaptive VMO (108 versus 107 hits). Requiring all three boundaries to agree in a single group separated the methods (34 versus 16 pieces). The longer suite showed the same direction. Raw clustering generated 18,095 and 62,394 groups respectively. Selection reduced these to 294 and 146 while retaining all overlap hits. Exact short recovery on the first suite fell from 30 to 29 pieces. The same rule left VMO's reported aggregate scores unchanged. Its smaller outputs gave higher precision and F1.
+
+\begin{center}
+\small\begin{tabular}{lrl}
+Clusters & 311.9 & \textcolor{teal}{\rule{6.24cm}{7pt}}\\
+VMO adaptive & 40.0 & \textcolor{teal}{\rule{.80cm}{7pt}}\\
+VMO fixed & 5.0 & \textcolor{teal}{\rule{.10cm}{7pt}}
+\end{tabular}\\
+Figure 1. Discovery time (ms/piece) on the 81--129-note long-phrase suite.
+\end{center}
+Discovery includes construction and group extraction. Values average per-piece medians of three warmed runs (Julia 1.11.6 and Python 3.12); adaptive timing includes threshold selection. Additional mean selection times in Figure 1 order were 94.3, 0.7 and 0.9 ms. On the shorter suite, discovery took 15.9, 21.3 and 2.8 ms, respectively. These local implementation timings measure completed pieces. Per-note decision latency requires a separate benchmark.
+
+\textbf{A missed two-note return.} In a separate diagnostic, both exports admitted widths from two. The input was $56,64,80,\mathbf{60,72},85,\mathbf{62,72},90$. At note eight clustering grouped starts 4 and 7 (one-based); the RMS difference was $\sqrt{2}$. Fixed VMO linked note seven to note two and note eight to note five, each with repeated-suffix length one. Its extractor returned no group at note eight or nine. This constructed example demonstrates a difference in decisions. It does not estimate a miss rate or establish exhaustive detection by clustering.
+
+\section{Conclusion}
+Retaining short-window comparisons while extending existing groups improved exact-boundary recovery on these synthetic pieces. VMO offered greater selectivity, and its fixed setting was faster on both suites. Our evaluation covers monophonic, fixed-timing, absolute pitches; the number of unannotated candidates measures the cost of selecting the planted answers. Testing against independently marked passages in real scores remains future work.
+
+\small\noindent\textbf{Reproducibility.} \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/46beb843cba4853945b92f254794efc92cb49fc9/paper/results/vmo-local}{Per-piece results and protocol}; \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/blob/46beb843cba4853945b92f254794efc92cb49fc9/.github/workflows/vmo-discovery.yml}{manual reproduction workflow}.
+\section*{References}
+[1] O. Lartillot. Efficient extraction of closed motivic patterns in multi-dimensional symbolic representations of music. ISMIR, 2005.
+
+[2] C. Wang and S. Dubnov. \href{https://doi.org/10.1109/ICASSP.2015.7178056}{Pattern discovery from audio recordings by Variable Markov Oracle: A music information dynamics approach}. ICASSP, 2015.
+
+[3] C. Wang, J. Hsu and S. Dubnov. Music pattern discovery with Variable Markov Oracle: A unified approach to symbolic and audio representations. ISMIR, 2015.
+
+[4] D. Van Wesenbeeck, A. Yurtman, W. Meert and H. Blockeel. LoCoMotif: Discovering time-warped motifs in time series. Data Mining and Knowledge Discovery, 2024.
+\end{document}
