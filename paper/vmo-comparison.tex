@@ -1,6 +1,7 @@
 \pdfoutput=1
 \documentclass[10pt]{article}
 \pdfmapfile{+cm.map}
+\pdfmapfile{+latxfont.map}
 \usepackage[margin=.85in]{geometry}
 \usepackage{booktabs,amsmath,graphicx,xcolor,hyperref}
 \hypersetup{colorlinks=true,urlcolor=teal,linkcolor=black}
@@ -36,6 +37,54 @@ Compare the newest two-note window with the two-note roots.
     or create a root for this first occurrence.
 Update affected representatives and retain the occurrence starts.
 \end{verbatim}
+
+\subsection*{What persists between arrivals?}
+The manager keeps the input pitches, a forest of clusters, and tasks for the next arrival. A logical node identifies a width, a list of start positions, a representative and its children. A child extends occurrences to the right from their existing starts. A short figure beginning one note later has its own width-two root. Thus the forest can record both the start of a theme and a figure inside it.
+
+The implementation compresses compatible chains of nodes into a span. It stores the smallest-width start list and the longest representative once, together with the width range, per-width identifiers, representative versions, historical fit limits and links to child spans. The fit limit determines which starts already had enough observed notes at that width. Logical nodes can therefore be read back at intermediate widths. A task stores the path of cluster identifiers, the current width and cached squared distances for members and the representative. Its version field guards reuse when the representative changes. Tasks schedule work for the next pitch; the forest retains occurrences after a task ends.
+
+\newpage
+\subsection*{Worked trace: one stream, overlapping starts and a branch}
+Figure~\ref{fig:tree} follows the Julia detector on eleven pitches. Starts in this example count from one. A box lists the starts assigned to one logical node. The bottom two children show different continuations of the same two-note prefix.
+
+\begin{figure}[h!]
+\centering
+\begin{tabular}{r|rrrrrrrrrrr}
+Position &1&2&3&4&5&6&7&8&9&10&11\\
+Pitch &\textbf{60}&\textbf{64}&67&87&\textbf{60}&\textbf{64}&68&40&\textbf{60}&\textbf{64}&79
+\end{tabular}
+
+\medskip
+\setlength{\unitlength}{1mm}
+\begin{picture}(148,72)
+\put(0,65){\makebox(40,5)[l]{\textbf{Arrival 6}}}
+\put(0,53){\framebox(43,9){2 notes: starts 1, 5}}
+\put(47,57){\vector(1,0){8}}
+\put(59,65){\makebox(68,5)[l]{\textbf{Arrival 7: first extension}}}
+\put(59,53){\framebox(37,9){2 notes: 1, 5}}
+\put(96,57){\vector(1,0){8}}
+\put(104,53){\framebox(42,9){3 notes: 1, 5}}
+\put(59,40){\framebox(37,9){2 notes: 2, 6}}
+\put(98,40){\makebox(48,9)[l]{separate suffix root}}
+\put(0,27){\makebox(130,6)[l]{\textbf{Arrival 11: the third continuation separates}}}
+\put(5,10){\framebox(50,9){2 notes: starts 1, 5, 9}}
+\put(55,14){\line(1,0){14}}
+\put(69,5){\line(0,1){17}}
+\put(69,22){\vector(1,0){12}}
+\put(69,5){\vector(1,0){12}}
+\put(81,18){\framebox(65,9){3 notes: starts 1, 5 (mean end 67.5)}}
+\put(81,1){\framebox(65,9){3 notes: start 9 (end 79)}}
+\end{picture}
+\caption{Selected nodes from successive updates. The arrow between arrivals denotes elapsed time. Within a snapshot, arrows denote one-note extensions. Unrelated roots are omitted.}\label{fig:tree}
+\end{figure}
+
+\noindent\textbf{At pitch 6}, the latest pair $(60,64)$ joins the pair starting at 1. Their width-two representative is $(60,64)$. One task is ready to extend that group when pitch 7 arrives.
+
+\smallskip\noindent\textbf{At pitch 7}, the two continuations end in 67 and 68. Their RMS difference is $1/\sqrt{3}$, within the tolerance of 2. Both starts enter the width-three child, whose mean is $(60,64,67.5)$. The detector then checks the latest pair $(64,68)$ against two-note roots. It joins $(64,67)$ from start 2. The update ends with two tasks: extend the three-note group and independently extend the pair at starts 2 and 6.
+
+\smallskip\noindent\textbf{At pitches 10 and 11}, start 9 first joins the existing $(60,64)$ root. Its continuation $(60,64,79)$ is $11.5/\sqrt{3}\simeq6.64$ from the existing child's representative. This exceeds 2, so the parent acquires a second child containing start 9 alone. This singleton records a distinct continuation; it supplies no repeated three-note group at that update.
+
+\newpage
 \textbf{VMO.} We used the authors' Python implementation (vmo 0.30.5), incremental suffix construction and one-dimensional Euclidean pitch distances. Each new state records a suffix link to an earlier endpoint and the length of a repeated suffix. The reference extractor traverses states backwards and groups endpoints using suffix and reverse-suffix links. A group of width $w$ ending at state $e$ gives the zero-based half-open interval $[e-w,e)$. Fixed VMO uses a strict threshold of 2.5, accepting integer pitch differences up to two. Adaptive VMO selects a threshold for each completed piece by cumulative information rate from $0.5,1.5,\ldots,6.5$, then rebuilds the oracle. This search uses no labels. A single-note threshold and a window RMS tolerance define different similarity models.
 
 \textbf{Common output rule.} Each detector exports groups of width at least four with at least one pair of nonoverlapping occurrences; there is no upper bound. Group candidates whose ordered starts have identical relative offsets. Within each bucket, take each maximal interval group and consider its contained candidates as alternative boundaries. At aligned position $j$, let $D_j$ be the mean squared pitch difference across all pairs of occurrences. Select the candidate maximizing $\sum_j(4-D_j)$ over its interval, preferring longer and then earlier candidates on ties. This rewards extension where the occurrences continue to agree. We report these representatives and separately examine the raw outputs.
@@ -67,14 +116,14 @@ Clusters & 311.9 & \textcolor{teal}{\rule{6.24cm}{7pt}}\\
 VMO adaptive & 40.0 & \textcolor{teal}{\rule{.80cm}{7pt}}\\
 VMO fixed & 5.0 & \textcolor{teal}{\rule{.10cm}{7pt}}
 \end{tabular}\\
-Figure 1. Discovery time (ms/piece) on the 81--129-note long-phrase suite.
+Figure 2. Discovery time (ms/piece) on the 81--129-note long-phrase suite.
 \end{center}
-Discovery includes construction and group extraction. Values average per-piece medians of three warmed runs (Julia 1.11.6 and Python 3.12); adaptive timing includes threshold selection. Additional mean selection times in Figure 1 order were 94.3, 0.7 and 0.9 ms. On the shorter suite, discovery took 15.9, 21.3 and 2.8 ms, respectively. These local implementation timings measure completed pieces. Per-note decision latency requires a separate benchmark.
+Discovery includes construction and group extraction. Values average per-piece medians of three warmed runs (Julia 1.11.6 and Python 3.12); adaptive timing includes threshold selection. Additional mean selection times in Figure 2 order were 94.3, 0.7 and 0.9 ms. On the shorter suite, discovery took 15.9, 21.3 and 2.8 ms, respectively. These local implementation timings measure completed pieces. Per-note decision latency requires a separate benchmark.
 
 \textbf{A missed two-note return.} In a separate diagnostic, both exports admitted widths from two. The input was $56,64,80,\mathbf{60,72},85,\mathbf{62,72},90$. At note eight clustering grouped starts 4 and 7 (one-based); the RMS difference was $\sqrt{2}$. Fixed VMO linked note seven to note two and note eight to note five, each with repeated-suffix length one. Its extractor returned no group at note eight or nine. This constructed example demonstrates a difference in decisions. It does not estimate a miss rate or establish exhaustive detection by clustering.
 
 \section{Conclusion}
-Retaining short-window comparisons while extending existing groups improved exact-boundary recovery on these synthetic pieces. VMO offered greater selectivity, and its fixed setting was faster on both suites. Our evaluation covers monophonic, fixed-timing, absolute pitches; the number of unannotated candidates measures the cost of selecting the planted answers. Testing against independently marked passages in real scores remains future work.
+Under the shared selection rule, clustering recovered exact long-phrase boundaries in more pieces than either VMO setting. This comparison measures each detector as a whole; it does not isolate the effect of opening a two-note window or of updating a representative. VMO offered greater selectivity, and its fixed setting was faster on both suites. Our evaluation covers monophonic, fixed-timing, absolute pitches; the number of unannotated candidates measures the cost of selecting the planted answers. Testing against independently marked passages in real scores remains future work.
 
 \small\noindent\textbf{Reproducibility.} \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/46beb843cba4853945b92f254794efc92cb49fc9/paper/results/vmo-local}{Per-piece results and protocol}; \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/blob/46beb843cba4853945b92f254794efc92cb49fc9/.github/workflows/vmo-discovery.yml}{manual reproduction workflow}.
 \section*{References}
