@@ -60,6 +60,7 @@ ORDER BY series_id
 end
 
 function _fetch_grouped_db_series_sql(influx_url, influx_db, measurement, series_stats; errors=nothing)::Vector{Any}
+  isempty(series_stats) && return Any[]
   series_ids = [string(stat["series_id"]) for stat in series_stats]
   id_to_source_index = Dict(string(stat["series_id"]) => _parse_int(get(stat, "source_index", 0)) for stat in series_stats)
   field = _influx_field()
@@ -67,6 +68,7 @@ function _fetch_grouped_db_series_sql(influx_url, influx_db, measurement, series
   q = """
 SELECT series_id, $(_sql_identifier(field)) AS value
 FROM $(_sql_identifier(measurement))
+WHERE series_id IN ($(ids_sql))
 ORDER BY series_id, time
 """
 
@@ -82,7 +84,7 @@ ORDER BY series_id, time
   for row in rows
     sid = strip(string(get(row, "series_id", "")))
     isempty(sid) && continue
-    values = get!(values_by_id, sid, Float64[])
+    values = get!(Vector{Float64}, values_by_id, sid)
     push!(values, _parse_float(get(row, "value", 0)))
   end
 
@@ -100,6 +102,7 @@ ORDER BY series_id, time
 end
 
 function _fetch_grouped_db_series_note_vol_sql(influx_url, influx_db, measurement, series_stats; errors=nothing)::Vector{Any}
+  isempty(series_stats) && return Any[]
   series_ids = [string(stat["series_id"]) for stat in series_stats]
   id_to_source_index = Dict(string(stat["series_id"]) => _parse_int(get(stat, "source_index", 0)) for stat in series_stats)
   note_field = _influx_note_field()
@@ -108,6 +111,7 @@ function _fetch_grouped_db_series_note_vol_sql(influx_url, influx_db, measuremen
   q = """
 SELECT series_id, $(_sql_identifier(note_field)) AS note, $(_sql_identifier(vol_field)) AS vol
 FROM $(_sql_identifier(measurement))
+WHERE series_id IN ($(ids_sql))
 ORDER BY series_id, time
 """
 
@@ -122,7 +126,7 @@ ORDER BY series_id, time
   for row in rows
     sid = strip(string(get(row, "series_id", "")))
     isempty(sid) && continue
-    values = get!(values_by_id, sid, Vector{Vector{Float64}}())
+    values = get!(Vector{Vector{Float64}}, values_by_id, sid)
     push!(values, Float64[_parse_float(get(row, "note", 0)), _parse_float(get(row, "vol", 0))])
   end
 
@@ -161,8 +165,8 @@ end
 
 function _parse_jsonl_rows(body::AbstractString)::Vector{Any}
   rows = Any[]
-  for raw_line in split(body, '\n')
-    line = strip(String(raw_line))
+  for raw_line in eachsplit(body, '\n')
+    line = strip(raw_line)
     isempty(line) && continue
     push!(rows, _to_string_dict(JSON3.read(line)))
   end
@@ -170,8 +174,8 @@ function _parse_jsonl_rows(body::AbstractString)::Vector{Any}
 end
 
 function _looks_like_jsonl(body::AbstractString)::Bool
-  for raw_line in split(body, '\n')
-    line = strip(String(raw_line))
+  for raw_line in eachsplit(body, '\n')
+    line = strip(raw_line)
     isempty(line) && continue
     return startswith(line, "{") || startswith(line, "[")
   end

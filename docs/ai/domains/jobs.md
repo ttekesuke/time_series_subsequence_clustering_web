@@ -13,6 +13,10 @@
 
 完了・失敗・取消時はメタデータを保存して実行中辞書から外す。結果は `ANALYSE_MUSIC_JOB_RETENTION_SECONDS`（既定86400秒）まで取得できる。受付・照会時に保存先を最大1分に1回走査し、期限切れを削除する。結果読み込みと期限切れ削除には同じロックを使う。
 
+## 停止要求と保存失敗
+
+MusicAnalyse.vue は受付待ちの cancellationRequested を保持する。_update_analyse_music_job! はロック内で completed への遷移前に cancelRequested を確認する。_run_analyse_music_job! の finally が永続化失敗時も辞書からIDを削除する。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/analyse_music_jobs.jl](../../../src/controllers/time_series/analyse_music_jobs.jl)

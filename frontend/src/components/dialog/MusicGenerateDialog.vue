@@ -556,6 +556,7 @@ const soundCheckPlaying = ref(false)
 const soundCheckStreamIndex = ref(0)
 const soundCheckAudioEl = ref<HTMLAudioElement | null>(null)
 let soundCheckAudioUrl = ''
+let soundCheckRequest = 0
 
 const soundCheckStreamItems = computed(() => {
   const items: Array<{ title: string; value: number }> = []
@@ -603,6 +604,7 @@ const buildSoundCheckVoice = (streamIdx: number) => {
 
 const playSoundCheckTone = async () => {
   if (!soundCheckDialog.value) return
+  const request = ++soundCheckRequest
 
   const streamIdx = Math.max(0, Math.min(contextStreamCount.value - 1, Number(soundCheckStreamIndex.value) || 0))
   const bpm = normalizeGenerationBpm(soundCheckRows.value[0]?.data?.[0] ?? DEFAULT_BPM)
@@ -610,6 +612,7 @@ const playSoundCheckTone = async () => {
   soundCheckPlaying.value = true
   try {
     const result = await renderSoundCheckBlob(voice, bpm)
+    if (request !== soundCheckRequest || !soundCheckDialog.value) return
     if (result.error) {
       console.error('Sound check render error:', result.error)
       return
@@ -629,7 +632,7 @@ const playSoundCheckTone = async () => {
   } catch (err) {
     console.error('Sound check request failed:', err)
   } finally {
-    soundCheckPlaying.value = false
+    if (request === soundCheckRequest) soundCheckPlaying.value = false
   }
 }
 
@@ -651,6 +654,7 @@ const saveSoundCheckToInitialContext = () => {
 
 watch(soundCheckDialog, (isOpen) => {
   if (!isOpen) {
+    ++soundCheckRequest
     cleanupSoundCheckAudio()
     soundCheckPlaying.value = false
   }
@@ -1922,6 +1926,7 @@ const handleGeneratePolyphonic = async () => {
 }
 
 onUnmounted(() => {
+  ++soundCheckRequest
   cleanupProgress()
   cleanupSoundCheckAudio()
 })

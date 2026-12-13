@@ -14,6 +14,10 @@
 
 BPM列の処理と秒への変換は `Config` に共通化されている。長すぎるBPM列は多声生成では先頭、レンダーの末尾合わせを指定した経路では末尾から切り出す。解釈できない文字列はレンダーでは指定された既定テンポで補う。
 
+## 作曲画面での試聴
+
+MusicGenerateDialog は soundCheckRequest で古い応答を除外する。Fft.vue の attach は初期表示と要素変更に共通で、旧イベントと描画予約を解除する。音源ノードは同じコンテキスト内で要素ごとに再利用する。
+
 ## 実装・検証の参照先
 
 - [src/controllers/supercolliders_controller.jl](../../../src/controllers/supercolliders_controller.jl)

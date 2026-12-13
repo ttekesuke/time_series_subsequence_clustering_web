@@ -18,6 +18,12 @@ DBは楽曲の検索対象を保持する。通常の解析・作曲で生成し
 
 単声と通常のnote/vol検索では、系列ごとにクエリ側のmanagerへ点を一時追加し、結果を取り出してからjournalで状態を復元する。
 
+## 検索の計算量と取得範囲
+
+両検索経路で min_match_window は下限1。_find_octave_invariant_note_vol_matches は移調ごとに sqrt(squared / limit) > threshold でのみ途中打ち切りし、最長窓を _QueryMatchSpan として保持する。_filter_match_spans は包含された区間の索引更新を省く。包含の推移性により判定は変わらない。
+
+SQLモードでは単声・音高音量ともに現在の分割単位の系列IDだけを IN 句で取得する。ローカルInfluxQLの単声点数集計は INFLUX_FIELD に従う。検索単体の比較は `julia --project=. scripts/benchmark_octave_search.jl` で再実行できる。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/influx_config.jl](../../../src/controllers/time_series/influx_config.jl)

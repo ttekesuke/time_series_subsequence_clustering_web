@@ -210,3 +210,24 @@ end
     rm(root; recursive=true, force=true)
   end
 end
+
+@testset "accepted cancellation wins over late completion" begin
+  tc = _job_tc
+  mktempdir() do root
+    withenv("ANALYSE_MUSIC_JOB_DIR"=>root) do
+      id = string(uuid4())
+      tc._ANALYSE_MUSIC_JOBS[id] = Dict{String,Any}("jobId"=>id, "status"=>"running", "cancelRequested"=>true)
+      try
+        @test_throws tc.MusicAnalysis.AnalysisCancelled tc._update_analyse_music_job!(id; status="completed")
+        @test tc._ANALYSE_MUSIC_JOBS[id]["status"] == "running"
+      finally
+        delete!(tc._ANALYSE_MUSIC_JOBS, id)
+      end
+      # Simulate a storage error even when attempting to record failure.
+      tc._ANALYSE_MUSIC_JOBS[id] = Dict{String,Any}("jobId"=>id, "status"=>"queued")
+      touch(tc._analyse_music_job_dir(id))
+      @test_throws Base.IOError tc._run_analyse_music_job!(id, _job_request())
+      @test !haskey(tc._ANALYSE_MUSIC_JOBS, id)
+    end
+  end
+end

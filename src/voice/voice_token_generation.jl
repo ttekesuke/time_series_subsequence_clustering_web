@@ -215,13 +215,14 @@ function _mean_embedding(values::Vector{Vector{Float64}}, dimensions::Int)::Vect
   return result
 end
 
-function _normalize_scores(raw::Vector{Float64})::Vector{Float64}
-  isempty(raw) && return Float64[]
-  finite = Float64[value for value in raw if isfinite(value)]
-  isempty(finite) && return zeros(Float64, length(raw))
-  low, high = minimum(finite), maximum(finite)
-  high - low <= 1e-12 && return zeros(Float64, length(raw))
-  return Float64[isfinite(value) ? clamp((value - low) / (high - low), 0.0, 1.0) : 0.0 for value in raw]
+# Add in stream order to preserve the original floating-point tie breaks.
+function _candidate_means(chosen, candidates, dimensions)
+  total = zeros(Float64, dimensions)
+  for embedding in chosen
+    total .+= embedding
+  end
+  count = length(chosen) + 1
+  return Vector{Float64}[(total .+ candidate) ./ count for candidate in candidates]
 end
 
 # TimeSeriesController is included after this module. Resolve the canonical
@@ -293,7 +294,7 @@ function _concordance_cost(
   chosen::Vector{Vector{Float64}},
   concordance::Real,
 )::Float64
-  isempty(chosen) && return 0.0
+  (isempty(chosen) || iszero(concordance)) && return 0.0
   mean_distance = sum(embedding_distance(candidate, value) for value in chosen) / float(length(chosen))
   target_distance = float(concordance) >= 0.0 ? 0.0 : 1.0
   return abs(clamp(float(concordance), -1.0, 1.0)) * abs(mean_distance - target_distance)
@@ -321,6 +322,7 @@ function generate_tokens!(
 
   for stream_id in voice_ids
     manager = state.stream_managers[stream_id]
+    manager.recency = state.global_manager.recency
     forced = get(forced_tokens, stream_id, nothing)
     if forced !== nothing
       chosen_tokens[stream_id] = forced
@@ -331,12 +333,8 @@ function generate_tokens!(
       state.last_token_by_stream[stream_id] = forced
       continue
     end
-    manager.recency = clamp(float(recency), 0.0, 1.0)
     stream_scores = _candidate_complexity_scores(manager, candidates)
-    global_candidates = Vector{Float64}[
-      _mean_embedding(vcat(chosen_embeddings, Vector{Float64}[candidate]), state.inventory.dimensions)
-      for candidate in candidates
-    ]
+    global_candidates = _candidate_means(chosen_embeddings, candidates, state.inventory.dimensions)
     global_scores = _candidate_complexity_scores(state.global_manager, global_candidates)
     stream_target = clamp(get(stream_targets, stream_id, float(global_target)), 0.0, 1.0)
     previous = get(state.last_token_by_stream, stream_id, nothing)
@@ -348,7 +346,7 @@ function generate_tokens!(
       if require_distinct_text && tokens[i].text in chosen_texts
         continue
       end
-      transition_cost = previous === nothing ? 0.0 :
+      transition_cost = previous === nothing || transition_weight <= 0 ? 0.0 :
         clamp(float(transition_weight), 0.0, 1.0) * embedding_distance(previous.embedding, candidates[i])
       # The per-stream complexity center is the user's direct target. Choose
       # the candidate nearest to it first; global complexity, concordance, and

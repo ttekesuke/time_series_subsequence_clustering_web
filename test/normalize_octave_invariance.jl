@@ -41,3 +41,31 @@ end
   @test _time_series_controller_for_octave._octave_invariant_note_vol_window_distance01(points_query, points_db_shifted_up, 0, 0, 2) == 0.0
   @test _time_series_controller_for_octave._octave_invariant_note_vol_window_distance01(points_query, points_db_flat_pitch_class, 0, 0, 2) > 0.0
 end
+
+using Random
+
+@testset "octave search agrees with exhaustive window scans" begin
+  tc = _time_series_controller_for_octave
+  rng = MersenneTwister(42)
+  points(n) = [[Float64(rand(rng, 36:96)), rand(rng)] for _ in 1:n]
+  for n in 1:10, threshold in (0.0, 0.1, 0.3, 1.0), minimum in (1, 3)
+    q, db = points(n), points(11)
+    expected = Any[]
+    for i in 0:n-1, j in 0:length(db)-1
+      for w in min(n-i, length(db)-j):-1:minimum
+        if tc._octave_invariant_note_vol_window_distance01(q, db, i, j, w) <= threshold
+          push!(expected, Dict("q_start"=>i, "start"=>j, "windowSize"=>w))
+          break
+        end
+      end
+    end
+    @test tc._find_octave_invariant_note_vol_matches(q, db, threshold, minimum) ==
+      tc._filter_contained_matches(expected)
+  end
+  q = fill([60.0, 0.0], 4)
+  db = [[72.0, 1.0], q[2], q[3], q[4]]
+  threshold = tc._octave_invariant_note_vol_window_distance01(q, db, 0, 0, 4)
+  @test tc._find_octave_invariant_note_vol_matches(q, db, threshold, 0) ==
+    [Dict("q_start"=>0, "start"=>0, "windowSize"=>4)]
+  @test isempty(tc._find_octave_invariant_note_vol_matches(q, empty(q), 1.0, -1))
+end

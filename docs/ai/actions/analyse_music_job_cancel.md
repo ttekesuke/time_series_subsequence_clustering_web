@@ -37,6 +37,8 @@ IDは実際の受付応答の値に置き換える。
 
 [_analyse_music_job_request_id](../../../src/controllers/time_series/analyse_music_jobs.jl#L281) → [_analyse_music_job_status](../../../src/controllers/time_series/analyse_music_jobs.jl#L153) → [_update_analyse_music_job!](../../../src/controllers/time_series/analyse_music_jobs.jl#L94)
 
+_update_analyse_music_job! は completed の反映直前にロック下で cancelRequested を再確認し、受理済みなら AnalysisCancelled を送出する。
+
 ## 実装・検証の参照先
 
 - [routes.jl](../../../routes.jl)

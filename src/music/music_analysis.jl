@@ -267,7 +267,7 @@ end
 
 function seconds_at(parsed::ParsedScore, t::Rational{Int})::Float64
   t <= 0 && return 0.0
-  events = sort(copy(parsed.tempos); by=e -> e.time_q)
+  events = sort(parsed.tempos; by=e -> e.time_q)
   elapsed = 0.0
   cursor = 0 // 1
   bpm = DEFAULT_TEMPO
