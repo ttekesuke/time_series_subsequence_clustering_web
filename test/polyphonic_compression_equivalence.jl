@@ -618,3 +618,37 @@ end
   pcm.rollback!(mgr)
   @test mgr.prefix_matches[2] == (1, 1, true)
 end
+
+@testset "Aligned suffixes share rows until an independent return" begin
+  pcm = _ProdPCM
+  mgr = pcm.Manager(Vector{Float64}[], 2/64, 2; max_set_size=1,
+    scale_mode=:range_fixed, range_min=32, range_max=96)
+  for pitch in (40, 50, 60, 70, 80, 95, 41, 51, 61, 71, 81)
+    pcm.add_data_point_permanently!(mgr, [Float64(pitch)])
+  end
+  pcm.finalize_cluster_storage!(mgr)
+  function ending_at(starts, width)
+    pending = copy(mgr.cluster_spans)
+    while !isempty(pending)
+      span = pop!(pending)
+      append!(pending, span.children)
+      if span.window_min <= width <= span.window_max
+        ref = pcm.SpanClusterRef(span, width - span.window_min + 1)
+        pcm.cluster_starts(ref) == starts && return ref
+      end
+    end
+    error("missing cluster of width $width at $starts")
+  end
+  theme = ending_at([0, 6], 5)
+  suffix = ending_at([2, 8], 3)
+  expected = [[40.5], [50.5], [60.5], [70.5], [80.5]]
+  @test pcm.cluster_representative(theme) == expected
+  @test all(pcm._cluster_as_view(theme)[i+2] === pcm._cluster_as_view(suffix)[i] for i in 1:3)
+  pcm.cluster_representative(suffix)[1][1] = -1
+  @test pcm.cluster_representative(theme) == expected
+  for pitch in (34, 62, 72, 82)
+    pcm.add_data_point_permanently!(mgr, [Float64(pitch)])
+  end
+  @test pcm.cluster_representative(ending_at([2, 8, 12], 3)) == [[61.0], [71.0], [81.0]]
+  @test pcm.cluster_representative(ending_at([0, 6], 5)) == expected
+end

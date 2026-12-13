@@ -9,6 +9,7 @@
 | 同じ長さの候補を比べる | `process_root_clusters! / process_existing_clusters!` | 代表列への距離が最小の候補を選ぶ。同距離なら小さいIDを優先。長さ別の最大距離で割った比が閾値以下なら開始位置を追加し、代表列が変わるときに再計算する。外れた末尾列は新しいIDになる。 |
 | 初めて枝が伸びるとき | `process_new_clusters!` | 子のない親では過去の各出現の延長を直接比較する。閾値内の過去位置を今回の位置と同じ子にまとめ、外れた位置には個別の子を作る。繰り返しが成立した枝に次回の延長タスクを積む。 |
 | 物理メモリ | `CompressedClusterSpan` | 一本につながる復元可能な窓をまとめる。window_min/maxは両端を含み、cluster_ids・versions・fit_limitsは論理窓ごと。短い窓の全開始位置si_minと長い窓の代表as_maxを共有し、分岐先はchildrenに置く。 |
+| 開始位置が異なる枝の共有 | `_aligned_representative!` | 1回の増分処理で直近に計算した代表を保持。長い窓との長さの差だけ全開始位置が同順でずれ、件数と計算方法（完全一致時のコピーか平均か）も一致したら、末尾のPolySetを共有する。各行は読み取り専用。分割では外側の配列を切り出し、代表更新では配列を差し替える。外部向けの `cluster_representative` は各行もコピーする。 |
 | 可逆な読み出し | `SpanClusterRef` | 窓wの代表はas_maxの先頭w時点。開始位置はsi_minのうち s+w ≤ fit_limits[w-window_min] を満たすもの（添字はJSON側の0基準）。現在の系列長を使うと、過去に成立していなかった長い窓まで出現してしまう。 |
 | 再圧縮と外部形式 | `compressed_clusters_payload` | 一括処理後に正規化し、永久追加では16点ごとに再圧縮する。外部の圧縮表は深さ優先の親先行順、parent_indexは表内の0始まりの行番号、根はnull。表に代表列やversionは含めない。 |
 

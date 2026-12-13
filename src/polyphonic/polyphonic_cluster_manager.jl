@@ -515,6 +515,8 @@ function _root_cluster_refs(mgr::Manager)::Vector{SpanClusterRef}
   ]
 end
 
+# Internal callers supply owned rows. Published rows are read-only, including
+# across span splits, compaction and staged/rollback snapshots.
 @inline function _new_singleton_span(
   window_size::Int,
   cluster_id::Int,
@@ -528,7 +530,7 @@ end
     window_size,
     Int[cluster_id],
     copy(starts),
-    deep_copy_seq(representative),
+    representative,
     Int[version],
     Int[fit_limit],
     CompressedClusterSpan[],
@@ -567,7 +569,7 @@ function _slice_span(
     window_max,
     copy(span.cluster_ids[first_offset:last_offset]),
     starts,
-    deep_copy_seq(span.as_max[1:window_max]),
+    span.as_max[1:window_max],
     copy(span.versions[first_offset:last_offset]),
     copy(span.fit_limits[first_offset:last_offset]),
     copy(children),
@@ -703,7 +705,7 @@ function _replace_cluster_representative!(
 )::Nothing
   _isolate_cluster_ref!(mgr, ref)
   _record_compressed_span_state!(mgr, ref.span)
-  ref.span.as_max = deep_copy_seq(representative)
+  ref.span.as_max = representative
   versions = copy(ref.span.versions)
   versions[1] += 1
   ref.span.versions = versions
@@ -805,7 +807,7 @@ function _normalize_span!(span::CompressedClusterSpan)::Nothing
     span.cluster_ids = vcat(span.cluster_ids, child.cluster_ids)
     span.versions = vcat(span.versions, child.versions)
     span.fit_limits = vcat(span.fit_limits, child.fit_limits)
-    span.as_max = deep_copy_seq(child.as_max)
+    span.as_max = child.as_max
     span.children = child.children
     sort!(span.children; by=grandchild -> grandchild.cluster_ids[1])
   end
@@ -3301,7 +3303,7 @@ function _extended_representative_squared_distance(
     d = min_avg_distance(mgr, _cluster_as_view(child)[end], latest_seq[end])
     return task.representative_squared_distance + d * d
   end
-  return squared_euclidean_distance(mgr, _cluster_as(child), latest_seq)
+  return squared_euclidean_distance(mgr, _cluster_as_view(child), latest_seq)
 end
 
 function _task_member_subset(
@@ -3325,12 +3327,47 @@ function _task_member_subset(
   return result
 end
 
+# Extension tasks visit longer windows first. Keep just the last computation
+# within this arrival. A suffix has the same per-row inputs only if every
+# occurrence ends at the same position, in the same summation order.
+mutable struct AlignedRepresentative
+  starts::Vector{Int}
+  rows::PolySeq
+  exact_copy::Bool
+end
+
+function _aligned_representative!(
+  mgr::Manager, previous::AlignedRepresentative, starts::Vector{Int}, width::Int;
+  exact_copy::Bool=false,
+)::PolySeq
+  offset = length(previous.rows) - width
+  if offset > 0 && previous.exact_copy == exact_copy &&
+      length(previous.starts) == length(starts) &&
+      all(i -> previous.starts[i] + offset == starts[i], eachindex(starts))
+    # A separate outer vector keeps the short window independent of the long
+    # one. Replacing a representative never mutates shared PolySet rows.
+    return previous.rows[(offset + 1):end]
+  end
+
+  rows = if exact_copy
+    deep_copy_seq(mgr.data[(starts[end] + 1):(starts[end] + width)])
+  else
+    sequences = [mgr.data[(s + 1):(s + width)] for s in starts]
+    average_sequences(mgr, sequences)
+  end
+  previous.starts = starts
+  previous.rows = rows
+  previous.exact_copy = exact_copy
+  return rows
+end
+
 function clustering_subsequences_incremental!(
   mgr::Manager, data_index::Int;
   old_representatives::Union{Nothing,Dict{Tuple{Int,Int},PolySeq}}=nothing,
 )
   update_value_width!(mgr, data_index)
 
+  aligned = AlignedRepresentative(Int[], PolySeq(), false)
   current_tasks = copy(mgr.tasks)
   empty!(mgr.tasks)
 
@@ -3363,6 +3400,7 @@ function clustering_subsequences_incremental!(
         latest_start,
         new_length,
         keys_to_parent,
+        aligned,
         task;
         old_representatives=old_representatives,
       )
@@ -3376,13 +3414,14 @@ function clustering_subsequences_incremental!(
         latest_start,
         new_length,
         keys_to_parent,
+        aligned,
         task,
       )
     end
   end
 
   root_max_distance = max_distance_for_length(mgr.min_window_size)
-  process_root_clusters!(mgr, data_index, root_max_distance;
+  process_root_clusters!(mgr, data_index, root_max_distance, aligned;
     old_representatives=old_representatives)
 end
 
@@ -3396,6 +3435,7 @@ function process_existing_clusters!(
   latest_start::Int,
   new_length::Int,
   keys_to_parent::Vector{Int},
+  aligned::AlignedRepresentative,
   task::ClusterTask;
   old_representatives::Union{Nothing,Dict{Tuple{Int,Int},PolySeq}}=nothing,
 )
@@ -3448,11 +3488,10 @@ function process_existing_clusters!(
         end
       end
       starts = _cluster_si(best_child)
-      sequences = [mgr.data[(s + 1):(s + new_length)] for s in starts]
       _replace_cluster_representative!(
         mgr,
         best_child,
-        average_sequences(mgr, sequences),
+        _aligned_representative!(mgr, aligned, starts, new_length),
       )
     end
 
@@ -3518,6 +3557,7 @@ function process_new_clusters!(
   latest_start::Int,
   new_length::Int,
   keys_to_parent::Vector{Int},
+  aligned::AlignedRepresentative,
   task::ClusterTask,
 )
   extended_member_distances = _extend_task_member_squared_distances(
@@ -3550,13 +3590,9 @@ function process_new_clusters!(
       !mgr.use_streamwise_surface_average &&
       all(get(extended_member_distances, s, Inf) == 0.0 for s in valid_group)
 
-    representative =
-      if scalar_exact_repeat
-        deep_copy_seq(latest_seq)
-      else
-        sequences = [mgr.data[(s + 1):(s + new_length)] for s in starts]
-        average_sequences(mgr, sequences)
-      end
+    representative = _aligned_representative!(
+      mgr, aligned, starts, new_length; exact_copy=scalar_exact_repeat,
+    )
     new_cluster_id = mgr.cluster_id_counter
     new_cluster = _add_child_cluster!(
       mgr,
@@ -3634,7 +3670,7 @@ function process_new_clusters!(
 end
 
 function process_root_clusters!(
-  mgr::Manager, data_index::Int, max_distance::Float64;
+  mgr::Manager, data_index::Int, max_distance::Float64, aligned::AlignedRepresentative;
   old_representatives::Union{Nothing,Dict{Tuple{Int,Int},PolySeq}}=nothing,
 )
   latest_start = data_index - 1
@@ -3647,9 +3683,9 @@ function process_root_clusters!(
 
   for cluster in _root_cluster_refs(mgr)
     cluster_id = _cluster_id(cluster)
-    latest_start in _cluster_si(cluster) && continue
+    latest_start in _cluster_si_view(cluster) && continue
 
-    distance = euclidean_distance(mgr, _cluster_as(cluster), latest_seq)
+    distance = euclidean_distance(mgr, _cluster_as_view(cluster), latest_seq)
     if distance < min_distance ||
        (distance == min_distance && (best_cluster_id < 0 || cluster_id < best_cluster_id))
       min_distance = distance
@@ -3663,20 +3699,17 @@ function process_root_clusters!(
   if best_cluster !== nothing && ratio <= mgr.merge_threshold_ratio
     _append_cluster_start!(mgr, best_cluster, latest_start)
 
-    if _cluster_as(best_cluster) != latest_seq
+    if _cluster_as_view(best_cluster) != latest_seq
       if old_representatives !== nothing
         get!(old_representatives, (mgr.min_window_size, best_cluster_id)) do
           PolySet[copy(row) for row in _cluster_as_view(best_cluster)]
         end
       end
-      sequences = [
-        mgr.data[(s + 1):(s + mgr.min_window_size)]
-        for s in _cluster_si(best_cluster)
-      ]
+      starts = _cluster_si(best_cluster)
       _replace_cluster_representative!(
         mgr,
         best_cluster,
-        average_sequences(mgr, sequences),
+        _aligned_representative!(mgr, aligned, starts, mgr.min_window_size),
       )
     end
 
@@ -3701,7 +3734,7 @@ function process_root_clusters!(
       mgr.min_window_size,
     )
     representative_squared_distance =
-      squared_euclidean_distance(mgr, _cluster_as(best_cluster), latest_seq)
+      squared_euclidean_distance(mgr, _cluster_as_view(best_cluster), latest_seq)
     push!(mgr.tasks, ClusterTask(
       [best_cluster_id],
       mgr.min_window_size,
