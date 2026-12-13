@@ -26,6 +26,10 @@ BlobのObject URLをaudio要素に設定。MusicGenerateはaudio.currentTimeを�
 
 BPM列の処理と秒への変換は `Config` に共通化されている。長すぎるBPM列は多声生成では先頭、レンダーの末尾合わせを指定した経路では末尾から切り出す。解釈できない文字列はレンダーでは指定された既定テンポで補う。
 
+## 作曲画面での試聴
+
+試聴を閉じた後に音声が届いても再生しない。音声が停止・終了したときと再生対象を変更したときに周波数グラフの描画を止める。
+
 ## 実装・検証の参照先
 
 - [src/controllers/supercolliders_controller.jl](../../../src/controllers/supercolliders_controller.jl)

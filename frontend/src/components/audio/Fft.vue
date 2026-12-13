@@ -38,10 +38,9 @@ let source: MediaElementAudioSourceNode | null = null
 let analyser: AnalyserNode | null = null
 let dataArray: Uint8Array<ArrayBuffer> | null = null
 let rafId: number | null = null
-let isConnected = false
+const sources = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>()
 
-function setupAudio() {
-  if (!props.audioEl) return
+function setupAudio(element: HTMLAudioElement) {
 
   if (!audioCtx) {
     const AudioContextClass = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
@@ -49,13 +48,9 @@ function setupAudio() {
     audioCtx = new AudioContextClass()
   }
 
-  if (source) {
-    try { source.disconnect() } catch (e) {}
-    source = null
-  }
-
   try {
-    source = audioCtx.createMediaElementSource(props.audioEl)
+    source = sources.get(element) ?? audioCtx.createMediaElementSource(element)
+    sources.set(element, source)
   } catch (err) {
     console.error('Failed to create MediaElementSource: ', err)
     return
@@ -70,11 +65,10 @@ function setupAudio() {
 
   source.connect(analyser)
   analyser.connect(audioCtx.destination)
-  isConnected = true
 }
 
 function teardownAudio() {
-  if (!isConnected) return
+  stopDrawing()
   try {
     source?.disconnect()
     analyser?.disconnect()
@@ -82,7 +76,6 @@ function teardownAudio() {
   source = null
   analyser = null
   dataArray = null
-  isConnected = false
 }
 
 function draw() {
@@ -101,7 +94,6 @@ function draw() {
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, w, h)
 
-  ctx.fillRect(marginLeft, marginTop, plotW, plotH)
 
   // 軸
   ctx.strokeStyle = '#000000'
@@ -202,53 +194,45 @@ function draw() {
   rafId = requestAnimationFrame(draw)
 }
 
-
+function stopDrawing() {
+  if (rafId !== null) cancelAnimationFrame(rafId)
+  rafId = null
+}
 
 function handlePlayEvent() {
-  if (!audioCtx) return
+  if (!audioCtx || !analyser) return
   if (audioCtx.state === 'suspended') {
     audioCtx.resume().catch(err => console.warn('AudioContext resume failed:', err))
   }
-  if (!rafId) {
-    draw()
-  }
+  if (rafId === null) draw()
 }
 
-onMounted(() => {
-  if (props.audioEl) {
-    props.audioEl.addEventListener('play', handlePlayEvent)
-    props.audioEl.addEventListener('pause', () => {
-      if (rafId) {
-        cancelAnimationFrame(rafId)
-        rafId = null
-      }
-    })
-    if (!props.audioEl.paused) handlePlayEvent()
+let attached: HTMLAudioElement | null = null
+
+function attach(element: HTMLAudioElement | null) {
+  attached?.removeEventListener('play', handlePlayEvent)
+  attached?.removeEventListener('pause', stopDrawing)
+  attached?.removeEventListener('ended', stopDrawing)
+  teardownAudio()
+  attached = element
+  if (!element) {
+    draw()
+    return
   }
-})
+  setupAudio(element)
+  element.addEventListener('play', handlePlayEvent)
+  element.addEventListener('pause', stopDrawing)
+  element.addEventListener('ended', stopDrawing)
+  if (!element.paused) handlePlayEvent()
+}
+
+onMounted(() => attach(props.audioEl))
+watch(() => props.audioEl, attach)
 
 onBeforeUnmount(() => {
-  if (props.audioEl) {
-    props.audioEl.removeEventListener('play', handlePlayEvent)
-  }
-  if (rafId) cancelAnimationFrame(rafId)
-  teardownAudio()
-  if (audioCtx) {
-    try { audioCtx.close() } catch (e) {}
-    audioCtx = null
-  }
-})
-
-watch(() => props.audioEl, (newEl, oldEl) => {
-  if (oldEl) {
-    oldEl.removeEventListener('play', handlePlayEvent)
-  }
-  teardownAudio()
-  if (newEl) {
-    setupAudio()
-    newEl.addEventListener('play', handlePlayEvent)
-    if (!newEl.paused) handlePlayEvent()
-  }
+  attach(null)
+  audioCtx?.close().catch(err => console.warn('AudioContext close failed:', err))
+  audioCtx = null
 })
 </script>
 

@@ -145,7 +145,7 @@ function _filter_match_spans(
   # possible container must have at least as large a window, so visit larger
   # windows first. The dominance index then answers the remaining three exact
   # inequalities: db_start <=, q_end >=, db_end >=.
-  ordered = sort(copy(spans); by=span -> (
+  ordered = sort(spans; by=span -> (
     span.q_start,
     -span.window_size,
     span.db_start,
@@ -154,7 +154,9 @@ function _filter_match_spans(
   kept = _QueryMatchSpan[]
 
   for span in ordered
-    _match_is_dominated(index, span) || push!(kept, span)
+    # Containment is transitive. Discarded spans add no new coverage.
+    _match_is_dominated(index, span) && continue
+    push!(kept, span)
     _match_dominance_update!(index, span)
   end
 

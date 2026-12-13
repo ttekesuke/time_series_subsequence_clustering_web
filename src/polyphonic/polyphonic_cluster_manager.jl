@@ -287,7 +287,7 @@ function _cluster_children(ref::SpanClusterRef)::Vector{SpanClusterRef}
   end
   return SpanClusterRef[
     SpanClusterRef(child, 1)
-    for child in sort(copy(ref.span.children); by=child -> child.cluster_ids[1])
+    for child in sort(ref.span.children; by=child -> child.cluster_ids[1])
   ]
 end
 
@@ -511,7 +511,7 @@ end
 function _root_cluster_refs(mgr::Manager)::Vector{SpanClusterRef}
   return SpanClusterRef[
     SpanClusterRef(span, 1)
-    for span in sort(copy(mgr.cluster_spans); by=span -> span.cluster_ids[1])
+    for span in sort(mgr.cluster_spans; by=span -> span.cluster_ids[1])
   ]
 end
 
@@ -1264,7 +1264,7 @@ function average_sequences(mgr::Manager, sequences::Vector{PolySeq})::PolySeq
       end
 
       # average index-wise on sorted sets
-      sorted_sets = [sort(copy(s)) for s in sets_at_t]
+      sorted_sets = [sort(s) for s in sets_at_t]
       avg_set = zeros(Float64, first_count)
       for s in sorted_sets
         @inbounds for i in 1:first_count
@@ -2036,7 +2036,7 @@ function clusters_to_timeline(clusters::Dict{Int,PolyClusterNode}, min_window_si
       push!(result, Dict(
         "window_size" => window_size,
         "cluster_id"  => string(cluster_id),
-        "indices"     => sort(copy(current.si))
+        "indices"     => sort(current.si)
       ))
     end
     for (child_id, child_cluster) in current.cc
@@ -2192,7 +2192,7 @@ function collect_clusters_each(
   isempty(requested_windows) && return clusters_each
 
   requested = sort!(collect(requested_windows))
-  stack = CompressedClusterSpan[reverse(mgr.cluster_spans)...]
+  stack = reverse(mgr.cluster_spans)
 
   while !isempty(stack)
     span = pop!(stack)
@@ -2207,7 +2207,7 @@ function collect_clusters_each(
         same_ws[cluster_id] = SpanClusterRef(span, offset)
       end
     end
-    for child in reverse(span.children)
+    for child in Iterators.reverse(span.children)
       push!(stack, child)
     end
   end
@@ -2219,7 +2219,7 @@ function collect_clusters_each(mgr::Manager)::Dict{Int,Dict{Int,SpanClusterRef}}
   # Hot-path index over the canonical compressed store. Values are lightweight
   # references into physical spans; no si/as payload is copied here.
   clusters_each = Dict{Int,Dict{Int,SpanClusterRef}}()
-  stack = CompressedClusterSpan[reverse(mgr.cluster_spans)...]
+  stack = reverse(mgr.cluster_spans)
 
   while !isempty(stack)
     span = pop!(stack)
@@ -2229,7 +2229,7 @@ function collect_clusters_each(mgr::Manager)::Dict{Int,Dict{Int,SpanClusterRef}}
       same_ws = get!(clusters_each, window_size, Dict{Int,SpanClusterRef}())
       same_ws[cluster_id] = SpanClusterRef(span, offset)
     end
-    for child in reverse(span.children)
+    for child in Iterators.reverse(span.children)
       push!(stack, child)
     end
   end
@@ -3072,7 +3072,7 @@ function _starts_extend_without_semantic_loss(
     if s + child_window_size <= data_length
   ]
   sort!(expected)
-  actual = sort(copy(child.si))
+  actual = sort(child.si)
   return expected == actual
 end
 
@@ -3174,7 +3174,7 @@ function compressed_virtual_nodes(
       ))
       previous_id = cluster_id
     end
-    for child in reverse(span.children)
+    for child in Iterators.reverse(span.children)
       push!(stack, (child, previous_id))
     end
   end
@@ -3199,7 +3199,7 @@ function logical_virtual_nodes(
       window_size=window_size,
       cluster_id=cluster_id,
       parent_id=parent_id,
-      si=sort(copy(_cluster_si(node))),
+      si=sort(_cluster_si(node)),
       as=deep_copy_seq(node.as),
     ))
     for child_id in sort!(collect(keys(node.cc)); rev=true)
@@ -3485,7 +3485,7 @@ function process_existing_clusters!(
       latest_seq,
     )
     push!(mgr.tasks, ClusterTask(
-      vcat(copy(keys_to_parent), [best_cluster_id]),
+      vcat(keys_to_parent, [best_cluster_id]),
       new_length,
       member_distances,
       representative_squared_distance,
@@ -3590,7 +3590,7 @@ function process_new_clusters!(
       latest_seq,
     )
     push!(mgr.tasks, ClusterTask(
-      vcat(copy(keys_to_parent), [new_cluster_id]),
+      vcat(keys_to_parent, [new_cluster_id]),
       new_length,
       member_distances,
       representative_squared_distance,
@@ -3773,7 +3773,7 @@ function clusters_to_timeline(mgr::Manager)
   # materializing (and deep-copying) every virtual representative sequence,
   # which becomes very expensive for long repeated windows.
   result = Vector{Dict{String,Any}}()
-  stack = CompressedClusterSpan[reverse(mgr.cluster_spans)...]
+  stack = reverse(mgr.cluster_spans)
 
   while !isempty(stack)
     span = pop!(stack)
@@ -3787,7 +3787,7 @@ function clusters_to_timeline(mgr::Manager)
         "indices" => starts,
       ))
     end
-    for child in reverse(span.children)
+    for child in Iterators.reverse(span.children)
       push!(stack, child)
     end
   end
@@ -3802,7 +3802,7 @@ function compressed_clusters_payload(mgr::Manager)
   # same tree as a preorder table with zero-based parent indices instead.
   payload = Any[]
   stack = Tuple{CompressedClusterSpan,Union{Nothing,Int}}[
-    (span, nothing) for span in reverse(mgr.cluster_spans)
+    (span, nothing) for span in Iterators.reverse(mgr.cluster_spans)
   ]
   while !isempty(stack)
     span, parent_index = pop!(stack)
@@ -3811,13 +3811,13 @@ function compressed_clusters_payload(mgr::Manager)
       "window_min" => span.window_min,
       "window_max" => span.window_max,
       "cluster_ids" => copy(span.cluster_ids),
-      "indices" => sort(copy(span.si_min)),
+      "indices" => sort(span.si_min),
       # Required to reconstruct each virtual window's exact occurrence set:
       # starts(w) = indices filtered by s + w <= fit_limits[offset].
       "fit_limits" => copy(span.fit_limits),
       "parent_index" => parent_index,
     ))
-    for child in reverse(span.children)
+    for child in Iterators.reverse(span.children)
       push!(stack, (child, index))
     end
   end
@@ -3834,7 +3834,7 @@ clusters_to_timeline(mgr::Manager, clusters::Dict{Int,PolyClusterNode}, min_wind
 
 function cluster_to_dict(node::PolyClusterNode)
   Dict(
-    "si" => sort(copy(_cluster_si(node))),
+    "si" => sort(_cluster_si(node)),
     "as" => node.as,
     "cc" => Dict(string(cid) => cluster_to_dict(child) for (cid, child) in node.cc)
   )
@@ -3861,7 +3861,7 @@ function clusters_to_dict(mgr::Manager)
   function build(row)
     children = get(children_by_parent, row.cluster_id, NamedTuple[])
     return Dict(
-      "si" => sort(copy(row.si)),
+      "si" => sort(row.si),
       "as" => deep_copy_seq(row.as),
       "cc" => Dict(
         string(child.cluster_id) => build(child)

@@ -141,6 +141,11 @@ function _update_analyse_music_job!(id::AbstractString; values...)::Dict{String,
       "job_not_found",
       "MusicAnalyse job was not found.",
     ))
+    # The result write can yield after the final cooperative check.
+    # Resolve cancellation and publication under the same lock.
+    if get(job, "cancelRequested", false) && get(values, :status, "") == "completed"
+      throw(MusicAnalysis.AnalysisCancelled())
+    end
     for (key, value) in pairs(values)
       job[string(key)] = value
     end
@@ -153,9 +158,8 @@ function _update_analyse_music_job!(id::AbstractString; values...)::Dict{String,
 end
 
 function _analyse_music_job_cancel_requested(id::AbstractString)::Bool
-  safe_id = _analyse_music_job_id(id)
   return lock(_ANALYSE_MUSIC_JOB_LOCK) do
-    job = get(_ANALYSE_MUSIC_JOBS, safe_id, nothing)
+    job = get(_ANALYSE_MUSIC_JOBS, id, nothing)
     job === nothing ? true : get(job, "cancelRequested", false) == true
   end
 end
@@ -209,14 +213,13 @@ end
 
 function _run_analyse_music_job!(id::String, request_params)::Nothing
   started = time()
-  _update_analyse_music_job!(
-    id;
-    status="running",
-    phase="preparing",
-    startedAt=string(now(UTC)),
-  )
-
   try
+    _update_analyse_music_job!(
+      id;
+      status="running",
+      phase="preparing",
+      startedAt=string(now(UTC)),
+    )
     cancel_check = () -> begin
       # MusicAnalyse can run with JULIA_NUM_THREADS=1. Yield at every exact
       # score/clustering step so status and cancellation requests remain
@@ -283,11 +286,17 @@ function _run_analyse_music_job!(id::String, request_params)::Nothing
       errorMessage=message,
     )
     @error "[analyse_music_job] failed" job_id=id exception=(err, catch_backtrace())
+  finally
+    # Even persisting the failure itself may fail (e.g. disk full).
+    lock(_ANALYSE_MUSIC_JOB_LOCK) do
+      delete!(_ANALYSE_MUSIC_JOBS, id)
+    end
   end
   return nothing
 end
 
 function _create_analyse_music_job!(request_params)::Dict{String,Any}
+  params = deepcopy(request_params)
   id = string(uuid4())
   job = Dict{String,Any}(
     "jobId" => id,
@@ -309,7 +318,7 @@ function _create_analyse_music_job!(request_params)::Dict{String,Any}
     "peakRssBytes" => _current_rss_bytes(),
   )
 
-  lock(_ANALYSE_MUSIC_JOB_LOCK) do
+  queued = lock(_ANALYSE_MUSIC_JOB_LOCK) do
     _sweep_analyse_music_jobs!()
     length(_ANALYSE_MUSIC_JOBS) < _analyse_music_job_limit() || throw(AnalyseMusicRequestError(
       "too_many_jobs",
@@ -317,10 +326,11 @@ function _create_analyse_music_job!(request_params)::Dict{String,Any}
     ))
     _persist_analyse_music_job!(job)
     _ANALYSE_MUSIC_JOBS[id] = job
+    return _analyse_music_job_public(job)
   end
 
-  @async _run_analyse_music_job!(id, deepcopy(request_params))
-  return _analyse_music_job_public(job)
+  @async _run_analyse_music_job!(id, params)
+  return queued
 end
 
 function _analyse_music_job_request_id()::String

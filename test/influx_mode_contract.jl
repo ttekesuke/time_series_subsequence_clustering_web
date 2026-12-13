@@ -247,3 +247,40 @@ end
   @test _note_vol_from_sql(sql) == expected
   @test _note_vol_from_flux(flux) == expected
 end
+
+# Record the actual queries without requiring an InfluxDB server.
+struct _InfluxFixture
+  queries::Vector{String}
+end
+
+function _influx_mode_tc._influx_sql_query(fixture::_InfluxFixture, db, q::AbstractString)
+  push!(fixture.queries, q)
+  return [Dict("series_id"=>"a'b", "value"=>i, "note"=>i, "vol"=>0.5) for i in 1:2]
+end
+
+function _influx_mode_tc._influx_query_get(fixture::_InfluxFixture, db, q::AbstractString)
+  push!(fixture.queries, q)
+  body = startswith(q, "SHOW") ?
+    """{"results":[{"series":[{"values":[["series_id","a"]]}]}]}""" :
+    """{"results":[{"series":[{"tags":{"series_id":"a"},"values":[[0,15]]}]}]}"""
+  return (body=Vector{UInt8}(body),)
+end
+
+@testset "Influx queries respect chunk IDs and configured field" begin
+  tc = _influx_mode_tc
+  fixture = _InfluxFixture(String[])
+  stats = [Dict("series_id"=>"a'b", "source_index"=>7)]
+  for fetch in (tc._fetch_grouped_db_series_sql, tc._fetch_grouped_db_series_note_vol_sql)
+    @test isempty(fetch(fixture, "db", "music", Any[]))
+    row = only(fetch(fixture, "db", "music", stats))
+    @test row["source_index"] == 7
+    @test length(row["values"]) == 2
+    @test occursin("WHERE series_id IN ('a''b')", last(fixture.queries))
+  end
+  @test length(fixture.queries) == 2
+  withenv("INFLUX_TOKEN"=>nothing, "INFLUX_BUCKET"=>nothing,
+          "INFLUX_QUERY_MODE"=>"influxql", "INFLUX_FIELD"=>"pitch") do
+    @test only(tc._fetch_series_stats(fixture, "db", "music"))["count"] == 15
+    @test occursin("COUNT(\"pitch\")", last(fixture.queries))
+  end
+end

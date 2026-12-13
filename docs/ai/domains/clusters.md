@@ -31,6 +31,9 @@
 | 指標の初期化 | `transform_clusters` → 窓長→ID→代表列・両端を含む区間。ここでのsiは区間ペア。 |
 | ClustersRoll | `compressed_clusters_payload` → spanの配列。表示に必要な位置と親子関係だけを渡す。 |
 
+## 走査中のコピー
+
+polyphonic_cluster_manager.jl の走査用スタックは reverse で独立させ、子の列挙には Iterators.reverse を使用する。非破壊の sort と vcat に渡す配列の事前コピーを省く。
 
 ## 実装・検証の参照先
 

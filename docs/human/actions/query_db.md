@@ -12,6 +12,8 @@ query.query_series または音高・音量の query_points、query_mode、min_m
 
 **境界条件**　db_empty、no_match、influx_errorを区別する。検索結果の開始位置は0始まり。
 
+最小一致長に0以下を指定した場合は1音として扱う。SQLでの取得対象は現在処理する系列IDに限る。
+
 ## 実装・検証の参照先
 
 - [routes.jl](../../../routes.jl)

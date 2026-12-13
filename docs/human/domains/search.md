@@ -30,6 +30,12 @@ query_pointsは[音高,音量]の時系列。オクターブ不変検索では�
 
 単声と通常のnote/vol検索では、系列ごとにクエリ側のmanagerへ点を一時追加し、結果を取り出してからjournalで状態を復元する。
 
+## 検索の計算量と取得範囲
+
+オクターブ不変検索では、開始位置の組と移調量を固定し、1音ずつ二乗距離を足す。途中で平均距離が大きくなっても、その後の一致で下がる可能性がある。残りがすべて完全一致でも許容値を超える場合だけ、その移調量の探索を打ち切る。最大窓長をLとすると、1組あたりの距離計算は最悪でLの二乗に比例していたが、変更後はLに比例する。
+
+SQLモードでは単声・音高音量ともに現在の分割単位の系列IDだけを IN 句で取得する。ローカルInfluxQLの単声点数集計は INFLUX_FIELD に従う。検索単体の比較は `julia --project=. scripts/benchmark_octave_search.jl` で再実行できる。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/influx_config.jl](../../../src/controllers/time_series/influx_config.jl)

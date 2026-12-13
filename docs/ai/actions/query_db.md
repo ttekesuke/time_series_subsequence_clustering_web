@@ -53,6 +53,8 @@
 
 [_parse_note_vol_query_points](../../../src/controllers/time_series/similarity_search.jl#L232) → [_query_db_note_vol](../../../src/controllers/time_series/similarity_search.jl#L384) → [_influx_log](../../../src/controllers/time_series/influx_repository.jl#L356) → [Dict](../../../src/polyphonic/polyphonic_cluster_manager.jl#L3770) → [_influx_cloud_enabled](../../../src/controllers/time_series/influx_config.jl#L5) → [_influx_query_mode](../../../src/controllers/time_series/influx_config.jl#L17) → [_influx_field](../../../src/controllers/time_series/influx_repository.jl#L295) → [_influx_query_database](../../../src/controllers/time_series/influx_config.jl#L46) → [_fetch_series_stats](../../../src/controllers/time_series/influx_repository.jl#L1) → [_query_db_diagnostics](../../../src/controllers/time_series/influx_repository.jl#L320) → [_chunk_series_by_memory_budget](../../../src/controllers/time_series/query_memory_budget.jl#L1)
 
+min_match_window は max(1, 入力値) で補正する。SQLの両取得関数は空の分割なら問い合わせず、系列IDを IN 句で制限する。
+
 ## 実装・検証の参照先
 
 - [routes.jl](../../../routes.jl)

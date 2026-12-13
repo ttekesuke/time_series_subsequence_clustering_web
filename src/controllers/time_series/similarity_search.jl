@@ -52,7 +52,7 @@ function query_db()
   debug_influx = _parse_bool(get(p, "debug", false), false)
   merge_threshold = _parse_float(get(p, "merge_threshold_ratio", Config.DEFAULT_MERGE_THRESHOLD_RATIO))
   min_window = Config.SUBSEQUENCE_MIN_WINDOW_SIZE
-  min_match_window = _parse_int(get(p, "min_match_window", Config.DEFAULT_QUERY_MIN_MATCH_WINDOW))
+  min_match_window = max(1, _parse_int(get(p, "min_match_window", Config.DEFAULT_QUERY_MIN_MATCH_WINDOW)))
   candidate_min_master = _parse_int(get(p, "range_min", Config.DEFAULT_RANGE_MIN))
   candidate_max_master = _parse_int(get(p, "range_max", Config.DEFAULT_RANGE_MAX))
   max_series = _parse_int(get(p, "max_series", 0))
@@ -321,6 +321,14 @@ function _note_vol_point_distance01(query_pt::Vector{Float64}, db_pt::Vector{Flo
   return min(sqrt((note_d * note_d + vol_d * vol_d) / 2.0), 1.0)
 end
 
+function _octave_shifts(q_first, d_first)
+  q_note = length(q_first) >= 1 ? _parse_float(q_first[1]) : 0.0
+  d_note = length(d_first) >= 1 ? _parse_float(d_first[1]) : 0.0
+  steps_per_octave = float(Config.STEPS_PER_OCTAVE)
+  center = round((q_note - d_note) / steps_per_octave)
+  return (steps_per_octave * (center - 1), steps_per_octave * center, steps_per_octave * (center + 1))
+end
+
 function _octave_invariant_note_vol_window_distance01(
   query_points::Vector{Vector{Float64}},
   db_points::Vector{Vector{Float64}},
@@ -329,16 +337,8 @@ function _octave_invariant_note_vol_window_distance01(
   window_size::Int
 )::Float64
   window_size <= 0 && return 1.0
-  q_first = query_points[q_start + 1]
-  d_first = db_points[db_start + 1]
-  q_note = length(q_first) >= 1 ? _parse_float(q_first[1]) : 0.0
-  d_note = length(d_first) >= 1 ? _parse_float(d_first[1]) : 0.0
-  steps_per_octave = float(Config.STEPS_PER_OCTAVE)
-  center_octave_shift = round((q_note - d_note) / steps_per_octave)
-
   best = Inf
-  for octave_shift in (center_octave_shift - 1.0):(center_octave_shift + 1.0)
-    note_shift = steps_per_octave * octave_shift
+  for note_shift in _octave_shifts(query_points[q_start + 1], db_points[db_start + 1])
     squared = 0.0
     for offset in 0:(window_size - 1)
       d = _note_vol_point_distance01(query_points[q_start + offset + 1], db_points[db_start + offset + 1], note_shift)
@@ -360,26 +360,33 @@ function _find_octave_invariant_note_vol_matches(
 )::Vector{Any}
   qlen = length(query_points)
   slen = length(db_points)
-  max_window = min(qlen, slen)
-  max_window < min_match_window && return Any[]
+  min_match_window = max(1, min_match_window)
+  min(qlen, slen) < min_match_window && return Any[]
 
-  matches = Any[]
+  spans = _QueryMatchSpan[]
   threshold = max(float(merge_threshold), 0.0)
-  for qi in 0:(qlen - min_match_window)
-    max_q_window = qlen - qi
-    for dbi in 0:(slen - min_match_window)
-      max_db_window = slen - dbi
-      for ws in min(max_q_window, max_db_window):-1:min_match_window
-        distance = _octave_invariant_note_vol_window_distance01(query_points, db_points, qi, dbi, ws)
-        if distance <= threshold
-          push!(matches, Dict("q_start"=>qi, "start"=>dbi, "windowSize"=>ws))
-          break
+  for qi in 0:(qlen - min_match_window), dbi in 0:(slen - min_match_window)
+    limit = min(qlen - qi, slen - dbi)
+    longest = 0
+    # Each shift is fixed by the first pair. Accumulate in the same order
+    # as the single-window distance, reusing every prefix exactly once.
+    for shift in _octave_shifts(query_points[qi + 1], db_points[dbi + 1])
+      squared = 0.0
+      for ws in 1:limit
+        d = _note_vol_point_distance01(query_points[qi + ws], db_points[dbi + ws], shift)
+        squared += d * d
+        # RMS can recover after a mismatch. Stop only if even extending
+        # with zeros to the maximum possible length cannot recover.
+        sqrt(squared / limit) > threshold && break
+        if ws >= min_match_window && ws > longest && sqrt(squared / ws) <= threshold
+          longest = ws
         end
       end
+      longest == limit && break
     end
+    longest > 0 && push!(spans, _QueryMatchSpan(qi, dbi, longest))
   end
-
-  return _filter_contained_matches(matches)
+  return Any[_query_match_dict(span) for span in _filter_match_spans(spans)]
 end
 
 function _query_db_note_vol(t0, p, query_points::Vector{Vector{Float64}})
@@ -390,7 +397,7 @@ function _query_db_note_vol(t0, p, query_points::Vector{Vector{Float64}})
   debug_influx = _parse_bool(get(p, "debug", false), false)
   merge_threshold = _parse_float(get(p, "merge_threshold_ratio", Config.DEFAULT_MERGE_THRESHOLD_RATIO))
   min_window = Config.SUBSEQUENCE_MIN_WINDOW_SIZE
-  min_match_window = _parse_int(get(p, "min_match_window", Config.DEFAULT_QUERY_MIN_MATCH_WINDOW))
+  min_match_window = max(1, _parse_int(get(p, "min_match_window", Config.DEFAULT_QUERY_MIN_MATCH_WINDOW)))
   max_series = _parse_int(get(p, "max_series", 0))
   search_octave_invariant = _parse_bool(get(p, "search_octave_invariant", false), false)
 

@@ -87,3 +87,18 @@ end
   @test selected[1].text == "あ"
   @test state.last_token_by_stream[1].text == "あ"
 end
+
+@testset "candidate averages preserve stream order and inventory" begin
+  inventory = VOICE_TEST_INVENTORY
+  candidates = [t.embedding for t in inventory.tokens]
+  original = deepcopy(candidates)
+  for n in (0, 1, 5)
+    chosen = candidates[1:n]
+    @test VTG._candidate_means(chosen, candidates, inventory.dimensions) ==
+      [VTG._mean_embedding(vcat(chosen, [c]), inventory.dimensions) for c in candidates]
+  end
+  @test candidates == original
+  state = VTG.VoiceTokenState(inventory, [1], 0.02, 2)
+  VTG.generate_tokens!(state, [1]; forced_tokens=Dict(1=>first(inventory.tokens)), recency=0.7)
+  @test state.stream_managers[1].recency == 0.7
+end

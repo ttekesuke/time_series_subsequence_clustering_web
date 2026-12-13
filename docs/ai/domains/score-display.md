@@ -8,7 +8,11 @@
 | 譜面を切り出す | `_musicxml_for_phrase_text` | DB点に対応する小節を残し、選択パート・譜表に合わせてpart-listやstaff表記を整え、creditsを除く。和音中の対象点には最高音の音符順を突き合わせて色を付ける。 |
 | 補助API | `_parse_note_positions_from_xml` | パート、小節、音高、開始、音価を返す別経路もある。mapは局所的な四分音符4拍を超える休止によるの簡易分割を使うため、seedで求めたphrase_boundsから譜例を切るget_xmlとは番号の意味が異なる。 |
 
+## 楽譜の読み込み
 
+SheetMusicDisplay.vue は entries が空なら動的 import を省く。再描画の予約時に renderRequestId を更新し、待機中の旧リクエストの応答と例外を無視する。描画インスタンスはリアクティブ化しない。
+
+entry.xml は DOMParser で XMLDocument に変換し、構文エラーを確認してから instance.load に渡す。
 
 ## 実装・検証の参照先
 

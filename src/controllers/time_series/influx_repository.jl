@@ -22,8 +22,9 @@ function _fetch_series_stats(influx_url, influx_db, measurement; errors=nothing)
     _push_influx_error!(errors, "fetching series ids failed: $(e)")
     return Any[]
   end
-  parsed_ids = try JSON3.read(String(resp_ids.body)) catch
-    _push_influx_error!(errors, "fetching series ids returned non-JSON: $(_body_preview(String(resp_ids.body)))")
+  ids_body = String(resp_ids.body)
+  parsed_ids = try JSON3.read(ids_body) catch
+    _push_influx_error!(errors, "fetching series ids returned non-JSON: $(_body_preview(ids_body))")
     return Any[]
   end
 
@@ -39,7 +40,8 @@ function _fetch_series_stats(influx_url, influx_db, measurement; errors=nothing)
   end
 
   counts = Dict{String,Int}()
-  q_counts = "SELECT COUNT(\"value\") FROM \"$(measurement)\" WHERE \"composer\" = 'Rachmaninoff' GROUP BY \"series_id\""
+  field = _influx_field()
+  q_counts = "SELECT COUNT(\"$(field)\") FROM \"$(measurement)\" WHERE \"composer\" = 'Rachmaninoff' GROUP BY \"series_id\""
   resp_counts = try
     _influx_query_get(influx_url, influx_db, q_counts)
   catch e
@@ -47,16 +49,18 @@ function _fetch_series_stats(influx_url, influx_db, measurement; errors=nothing)
     _push_influx_error!(errors, "fetching series counts failed: $(e)")
     nothing
   end
-  parsed_counts = try JSON3.read(String(resp_counts.body)) catch
-    resp_counts === nothing || _push_influx_error!(errors, "fetching series counts returned non-JSON: $(_body_preview(String(resp_counts.body)))")
-    Dict()
-  end
-  try
-    for s in parsed_counts["results"][1]["series"]
-      sid = string(s["tags"]["series_id"])
-      counts[sid] = _parse_int(s["values"][1][2])
+  if resp_counts !== nothing
+    counts_body = String(resp_counts.body)
+    try
+      parsed = JSON3.read(counts_body)
+      series = _influx_series_list(parsed, counts_body, "series counts"; errors=errors)
+      for item in something(series, ())
+        sid = string(item["tags"]["series_id"])
+        counts[sid] = max(1, _parse_int(item["values"][1][2]))
+      end
+    catch err
+      _push_influx_error!(errors, "Invalid series counts: $(err) body=$(_body_preview(counts_body))")
     end
-  catch
   end
 
   stats = Any[]
@@ -405,7 +409,7 @@ function _fetch_series_stats_from_counts(influx_url, influx_db, measurement; err
       ))
     end
   catch e
-    println("Influx query returned unexpected shape while fetching cloud series counts: ", e, " body=", String(resp_counts.body))
+    println("Influx query returned unexpected shape while fetching cloud series counts: ", e, " body=", _body_preview(body))
     _push_influx_error!(errors, "fetching cloud series counts returned unexpected shape: $(e) body=$(_body_preview(body))")
     return Any[]
   end

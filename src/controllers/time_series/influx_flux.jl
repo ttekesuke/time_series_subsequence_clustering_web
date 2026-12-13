@@ -118,7 +118,7 @@ from(bucket: "$(_flux_escape(_influx_v2_bucket()))")
   for row in _influx_csv_rows(String(resp.body))
     sid = strip(get(row, "series_id", ""))
     isempty(sid) && continue
-    values = get!(values_by_id, sid, Float64[])
+    values = get!(Vector{Float64}, values_by_id, sid)
     push!(values, _parse_float(get(row, "_value", 0)))
   end
 
@@ -163,7 +163,7 @@ from(bucket: "$(_flux_escape(_influx_v2_bucket()))")
   for row in _influx_csv_rows(String(resp.body))
     sid = strip(get(row, "series_id", ""))
     isempty(sid) && continue
-    values = get!(values_by_id, sid, Vector{Vector{Float64}}())
+    values = get!(Vector{Vector{Float64}}, values_by_id, sid)
     push!(values, Float64[_parse_float(get(row, note_field, 0)), _parse_float(get(row, vol_field, 0))])
   end
 
@@ -194,7 +194,7 @@ end
 function _influx_csv_rows(body::AbstractString)::Vector{Dict{String,String}}
   header = String[]
   rows = Dict{String,String}[]
-  for raw_line in split(body, '\n')
+  for raw_line in eachsplit(body, '\n')
     line = chomp(String(raw_line))
     isempty(line) && continue
     startswith(line, "#") && continue

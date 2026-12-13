@@ -506,19 +506,24 @@ const updateAnalysisJobProgress = (status: any) => {
   analysisProgressMessage.value = `${phase || 'running'}${labelText}${count}`
 }
 
-const cancelAnalysisJob = async () => {
-  if (!analysisJobId.value || cancellationRequested.value) return
-  cancellationRequested.value = true
-  analysisProgressMessage.value = 'cancelling…'
+const sendCancellation = async (jobId: string) => {
   try {
     const { data } = await axios.post('/api/web/time_series/analyse_music_job_cancel', {
-      job_id: analysisJobId.value,
+      job_id: jobId,
     })
-    updateAnalysisJobProgress(data)
+    if (analysisJobId.value === jobId) updateAnalysisJobProgress(data)
   } catch (error: any) {
+    if (analysisJobId.value !== jobId) return
     cancellationRequested.value = false
     dialogError.value = error?.response?.data?.message ?? error?.message ?? 'Cancellation failed.'
   }
+}
+
+const cancelAnalysisJob = async () => {
+  if (cancellationRequested.value) return
+  cancellationRequested.value = true
+  analysisProgressMessage.value = 'cancelling…'
+  if (analysisJobId.value) await sendCancellation(analysisJobId.value)
 }
 
 const submitMusicXml = async () => {
@@ -555,18 +560,21 @@ const submitMusicXml = async () => {
       payload.xml_score = selected.xml_score
     }
 
+    if (pollToken !== analysisPollToken || cancellationRequested.value) return
     const startResponse = await axios.post('/api/web/time_series/analyse_music_job_start', {
       analyse_music: { ...payload, compact_cluster_view: true },
     })
     const jobId = String(startResponse.data?.jobId ?? '')
     if (!jobId) throw new Error('MusicAnalyse job ID was not returned.')
     analysisJobId.value = jobId
-    updateAnalysisJobProgress(startResponse.data)
+    if (cancellationRequested.value) await sendCancellation(jobId)
+    else updateAnalysisJobProgress(startResponse.data)
 
     while (pollToken === analysisPollToken) {
       const { data: status } = await axios.post('/api/web/time_series/analyse_music_job_status', {
         job_id: jobId,
       })
+      if (pollToken !== analysisPollToken) return
       updateAnalysisJobProgress(status)
       const state = String(status?.status ?? '')
 
@@ -574,6 +582,7 @@ const submitMusicXml = async () => {
         const { data } = await axios.post('/api/web/time_series/analyse_music_job_result', {
           job_id: jobId,
         })
+        if (pollToken !== analysisPollToken) return
         result.value = data as MusicAnalysisResult
         lastResultJson.value = data
         analysisScope.value = 'global'

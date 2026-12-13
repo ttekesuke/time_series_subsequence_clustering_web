@@ -16,6 +16,10 @@
 
 サンプル → acoustic_features → token内median → 全語彙median/IQR → SVD → 軸別min–max → tokens[].embedding。VoiceEmbeddingDialogの投影入力はembedding[0:3]相当。Juliaの声部managerはpoint_distance_mode=:ordered_vector、各軸幅1。
 
+## 声部候補の平均
+
+_candidate_means は既決定の埋め込みを順番に合算し、候補ごとに独立した配列を返す。generate_tokens! は forced_tokens の分岐前に recency を同期する。重みゼロの協和・遷移距離計算を省略する。
+
 ## 実装・検証の参照先
 
 - [src/voice/voice_token_generation.jl](../../../src/voice/voice_token_generation.jl)

@@ -22,6 +22,10 @@ queued→running。入力解決、parsing、extracting、dimension、clustering�
 
 完了・失敗・取消時はメタデータを保存して実行中辞書から外す。結果は `ANALYSE_MUSIC_JOB_RETENTION_SECONDS`（既定86400秒）まで取得できる。受付・照会時に保存先を最大1分に1回走査し、期限切れを削除する。結果読み込みと期限切れ削除には同じロックを使う。
 
+## 停止要求と保存失敗
+
+ファイル読込中のSTOPは送信を取りやめる。受付応答待ちのSTOPはジョブID取得直後に送る。結果の書き込み中に受け付けた停止も完了確定前に反映する。障害で失敗情報すら保存できない場合も、次の解析用に実行枠を解放する。
+
 ## 実装・検証の参照先
 
 - [src/controllers/time_series/analyse_music_jobs.jl](../../../src/controllers/time_series/analyse_music_jobs.jl)

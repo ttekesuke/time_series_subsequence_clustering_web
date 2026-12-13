@@ -10,7 +10,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import axios from 'axios'
-import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay'
+import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay'
 
 const props = defineProps<{
   composer: string
@@ -27,7 +27,7 @@ const props = defineProps<{
 
 const loading = ref(false)
 const error = ref('')
-const osmdInstances = ref<any[]>([])
+const osmdInstances: OpenSheetMusicDisplay[] = []
 const scoreContainer = ref<HTMLElement | null>(null)
 let renderRequestId = 0
 let renderTimer: number | null = null
@@ -63,19 +63,20 @@ async function fetchMusicXmlEntries(): Promise<Array<{ xml: string }>> {
 async function loadAndRenderScore() {
   if (!scoreContainer.value) return
 
-  const requestId = ++renderRequestId
+  const requestId = renderRequestId
   loading.value = true
   error.value = ''
 
   try {
-    for (const instance of osmdInstances.value) instance.clear?.()
-    osmdInstances.value = []
+    for (const instance of osmdInstances) instance.clear?.()
+    osmdInstances.length = 0
     scoreContainer.value.innerHTML = ''
 
     const entries = await fetchMusicXmlEntries()
     if (requestId !== renderRequestId || !scoreContainer.value) return
     if (entries.length === 0) return
 
+    const { OpenSheetMusicDisplay } = await import('opensheetmusicdisplay')
     for (const entry of entries) {
       if (requestId !== renderRequestId || !scoreContainer.value) return
       const host = document.createElement('div')
@@ -91,16 +92,21 @@ async function loadAndRenderScore() {
         drawComposer: false,
         drawCredits: false,
       })
-      await instance.load(entry.xml)
+      // Short MusicXML snippets without an XML declaration can look like
+      // URLs to OSMD. Pass a parsed document to remove that ambiguity.
+      const score = new DOMParser().parseFromString(entry.xml.trimStart(), 'application/xml')
+      if (score.querySelector('parsererror')) throw new Error('Invalid MusicXML')
+      await instance.load(score)
       if (requestId !== renderRequestId || !scoreContainer.value) {
         instance.clear?.()
         return
       }
-      await instance.render()
-      osmdInstances.value.push(instance)
+      instance.render()
+      osmdInstances.push(instance)
     }
 
   } catch (err: any) {
+    if (requestId !== renderRequestId) return
     console.error('Failed to load/render score:', err)
     error.value = err.message || 'Failed to load score'
   } finally {
@@ -109,6 +115,7 @@ async function loadAndRenderScore() {
 }
 
 const scheduleLoadAndRenderScore = () => {
+  renderRequestId += 1
   if (renderTimer !== null) window.clearTimeout(renderTimer)
   renderTimer = window.setTimeout(() => {
     renderTimer = null
@@ -128,8 +135,8 @@ onUnmounted(() => {
   if (renderTimer !== null) window.clearTimeout(renderTimer)
   renderTimer = null
   renderRequestId += 1
-  for (const instance of osmdInstances.value) instance.clear?.()
-  osmdInstances.value = []
+  for (const instance of osmdInstances) instance.clear?.()
+  osmdInstances.length = 0
 })
 </script>
 
