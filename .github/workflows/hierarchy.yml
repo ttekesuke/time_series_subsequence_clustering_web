@@ -1,0 +1,32 @@
+name: Motif hierarchy queries
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.11.6'
+      - run: python -m pip install vmo==0.30.5 numpy==2.3.5 scipy==1.17.0
+      - name: Compare and audit group queries
+        run: |
+          python paper/benchmark/hierarchy/compare.py output
+          python paper/benchmark/hierarchy/check.py output
+          echo '~~~csv' >> "$GITHUB_STEP_SUMMARY"
+          cat output/summary.csv output/paired.csv >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          for name in summary paired cases; do
+            diff -u paper/results/hierarchy/$name.csv output/$name.csv
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motif-hierarchy
+          path: output/

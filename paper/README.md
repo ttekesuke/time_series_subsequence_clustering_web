@@ -1,4 +1,10 @@
 # 可変長反復の逐次延長とクラスタ構造化
+## 階層と分岐の取り出し（現行論文）
+
+[English PDF](hierarchy.pdf) · [日本語 PDF](hierarchy-ja.pdf) · [再現手順](benchmark/hierarchy/README.md) · [集計](results/hierarchy/summary.csv)
+
+以下は過去の境界復元実験と関連資料。
+
 
 [English paper (PDF): Recovering Phrase Boundaries at Unknown Lengths in Symbolic Pitch Streams](vmo-comparison.pdf) · [VMO comparison source](vmo-comparison.tex)
 

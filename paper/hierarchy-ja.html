@@ -1,0 +1,143 @@
+<!doctype html><html lang="ja"><meta charset=utf-8><title>音高列の反復における分岐と出現頻度の復元</title><style>
+ @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;color:#152b3a;background:#eee;font:11.4pt/1.47 "Liberation Serif","Noto Serif CJK JP",serif}
+ html:lang(ja) body{font-size:10.8pt;line-height:1.7}
+ section{background:white;width:210mm;height:297mm;margin:auto;padding:16mm 19mm 18mm;position:relative;break-after:page}section:last-child{break-after:auto}
+ header,footer,th,figcaption,h1,h2,h3,aside,.author{font-family:"Liberation Sans","Noto Sans CJK JP",sans-serif}
+ header,footer{display:flex;justify-content:space-between;letter-spacing:.09em;font-size:8.5pt;font-weight:bold;color:#136859}
+ header{border-bottom:2px solid;padding-bottom:6px;margin-bottom:19px}
+ footer{position:absolute;bottom:11mm;left:19mm;right:19mm;border-top:1px solid #b7cccf;padding-top:6px}
+ h1{font-size:25pt;line-height:1.15;letter-spacing:-.02em;margin:20px 0 12px}h2{font-size:17pt;line-height:1.35;margin:17px 0 9px}h3{font-size:12pt;color:#10655b;margin:14px 0 4px}p{margin:5px 0 10px}
+ .author{margin-bottom:22px;font-size:11pt}aside{padding:12px 16px;background:#ecf6f4;border-left:3px solid #168578;font-size:.94em;line-height:1.55}
+ table{border-collapse:collapse;width:100%;margin:10px 0;font:10.4pt/1.4 "Liberation Sans","Noto Sans CJK JP",sans-serif;font-variant-numeric:tabular-nums}
+ td,th{text-align:right;border-bottom:1px solid #cee0df;padding:6px 8px}th{background:#19435a;color:white;font-size:.92em}td:first-child,th:first-child{text-align:left}tr:nth-child(odd){background:#f4f8f8}
+ figcaption,.small{color:#3b5668;font-size:9.3pt;line-height:1.48;margin:5px 0 14px}a{color:#10655b}svg{display:block;width:100%;font:15px "Liberation Sans",sans-serif}pre{font:10pt/1.45 monospace;padding:12px;background:#f1f5f7;margin:8px 0}
+ </style>
+<section><header><span>MUSIC INFORMATION RETRIEVAL</span><span>01   /   QUESTION</span></header><footer><span>TAKUYA SHIMIZU</span><span>1 / 5</span></footer>
+<h1>音高列の反復における<br>分岐と出現頻度の復元</h1><div class=author>Takuya Shimizu　·　Independent Researcher</div>
+<h3>要旨</h3>
+<aside>同じ出だしをもつ旋律が異なる結末に進むとき、共通部分と各展開の出現位置をまとめて取り出せるか。反復の最大長を与えず、合成音高列552本で増分クラスタリングとVariable Markov Oracle（VMO）の二つの読み出し方を比較した。分岐を過不足なく復元した入力は144本中、VMOの標準出力で4本、リンクを展開すると88本、クラスタ法で138本だった。一方、平均候補数は順に17.0、88.1、94.1組に増えた。2音の動機では余分な出現が混入しやすかった。末尾の音高だけを変えると、直前の文脈の長さに対する応答も異なった。評価範囲は固定条件下で埋め込んだ構造の検索に限る。</aside>
+<h2>1　反復のどの情報を残すか</h2>
+<p>ABCDとABCEが2回ずつ登場する曲を考える。ABCは何回戻り、どのように続き、各展開はどこに現れたか。さらにBCだけが別の場所にも現れると、ABCの出現一覧からBCの全出現を知ることはできない。そこで複数の長さにまたがるグループを同時に評価する。検出器に見本、位置、回数、最大長を渡さない。</p>
+<h3>先行研究との関係</h3>
+<p>Lartillot [1] は短い音型に固有の出現がある場合を含め、閉パターンを用いて反復の冗長性を扱った。Wangら [2, 3] はオラクル構造を音楽の反復発見に用いた。VMOは近似一致と可変長の反復を扱い、公開実装 [4] で抽出結果と内部リンクの両方を参照できる。標準の一覧から省かれた情報が内部には残っている可能性がある。</p>
+<p>本研究では短い一致も展開するVMOの読み出しを実装し、4種類の問いを出現位置の単位で比較する。音楽分析を動機とし、聴取者の判断との一致は検証しない。</p>
+<svg viewBox="0 0 650 94">
+<text x="3" y="14" font-weight="bold">Branch</text>
+<text x="3" y="35">C</text><rect x="23" y="22" width="144" height="14" fill="#eef3f6"/><rect x="23" y="22" width="138" height="14" fill="#117667"/><text x="173" y="35">138</text>
+<text x="3" y="57">N</text><rect x="23" y="44" width="144" height="14" fill="#eef3f6"/><rect x="23" y="44" width="4" height="14" fill="#da9038"/><text x="173" y="57">4</text>
+<text x="3" y="79">L</text><rect x="23" y="66" width="144" height="14" fill="#eef3f6"/><rect x="23" y="66" width="88" height="14" fill="#426492"/><text x="173" y="79">88</text>
+<text x="220" y="14" font-weight="bold">Inside</text>
+<text x="220" y="35">C</text><rect x="240" y="22" width="144" height="14" fill="#eef3f6"/><rect x="240" y="22" width="112" height="14" fill="#117667"/><text x="390" y="35">112</text>
+<text x="220" y="57">N</text><rect x="240" y="44" width="144" height="14" fill="#eef3f6"/><rect x="240" y="44" width="16" height="14" fill="#da9038"/><text x="390" y="57">16</text>
+<text x="220" y="79">L</text><rect x="240" y="66" width="144" height="14" fill="#eef3f6"/><rect x="240" y="66" width="72" height="14" fill="#426492"/><text x="390" y="79">72</text>
+<text x="437" y="14" font-weight="bold">Frequency</text>
+<text x="437" y="35">C</text><rect x="457" y="22" width="144" height="14" fill="#eef3f6"/><rect x="457" y="22" width="122" height="14" fill="#117667"/><text x="607" y="35">122</text>
+<text x="437" y="57">N</text><rect x="457" y="44" width="144" height="14" fill="#eef3f6"/><rect x="457" y="44" width="0" height="14" fill="#da9038"/><text x="607" y="57">0</text>
+<text x="437" y="79">L</text><rect x="457" y="66" width="144" height="14" fill="#eef3f6"/><rect x="457" y="66" width="85" height="14" fill="#426492"/><text x="607" y="79">85</text>
+</svg>
+<figcaption>各144本中の厳密復元数。左から分岐、途中開始、頻度。Cはクラスタ法、NはVMO標準版、Lはリンク版。</figcaption>
+</section>
+<section><header><span>MUSIC INFORMATION RETRIEVAL</span><span>02   /   REPRESENTATION</span></header><footer><span>TAKUYA SHIMIZU</span><span>2 / 5</span></footer>
+<h2>2　開始位置をずらしながら木を育てる</h2>
+<p>新しい音が届くと、延長中のグループを1音伸ばし、直近2音も毎回調べる。論理上の各ノードには長さ、開始位置、平均代表系列、子への参照がある。下図は入力順に処理した後の木の抜粋で、図中の位置は1から数える。</p>
+<svg viewBox="0 0 650 320" xmlns="http://www.w3.org/2000/svg">
+<rect x="3" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="19" y="14" font-size="12" text-anchor="middle">1</text><text x="19" y="40" text-anchor="middle">A</text>
+<rect x="39" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="55" y="14" font-size="12" text-anchor="middle">2</text><text x="55" y="40" text-anchor="middle">B</text>
+<rect x="75" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="91" y="14" font-size="12" text-anchor="middle">3</text><text x="91" y="40" text-anchor="middle">C</text>
+<rect x="111" y="20" width="32" height="28" rx="4" fill="#ffe1ba"/><text x="127" y="14" font-size="12" text-anchor="middle">4</text><text x="127" y="40" text-anchor="middle">D</text>
+<rect x="147" y="20" width="32" height="28" rx="4" fill="#eee"/><text x="163" y="14" font-size="12" text-anchor="middle">5</text><text x="163" y="40" text-anchor="middle">·</text>
+<rect x="183" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="199" y="14" font-size="12" text-anchor="middle">6</text><text x="199" y="40" text-anchor="middle">A</text>
+<rect x="219" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="235" y="14" font-size="12" text-anchor="middle">7</text><text x="235" y="40" text-anchor="middle">B</text>
+<rect x="255" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="271" y="14" font-size="12" text-anchor="middle">8</text><text x="271" y="40" text-anchor="middle">C</text>
+<rect x="291" y="20" width="32" height="28" rx="4" fill="#ffe1ba"/><text x="307" y="14" font-size="12" text-anchor="middle">9</text><text x="307" y="40" text-anchor="middle">E</text>
+<rect x="327" y="20" width="32" height="28" rx="4" fill="#eee"/><text x="343" y="14" font-size="12" text-anchor="middle">10</text><text x="343" y="40" text-anchor="middle">·</text>
+<rect x="363" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="379" y="14" font-size="12" text-anchor="middle">11</text><text x="379" y="40" text-anchor="middle">A</text>
+<rect x="399" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="415" y="14" font-size="12" text-anchor="middle">12</text><text x="415" y="40" text-anchor="middle">B</text>
+<rect x="435" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="451" y="14" font-size="12" text-anchor="middle">13</text><text x="451" y="40" text-anchor="middle">C</text>
+<rect x="471" y="20" width="32" height="28" rx="4" fill="#ffe1ba"/><text x="487" y="14" font-size="12" text-anchor="middle">14</text><text x="487" y="40" text-anchor="middle">D</text>
+<rect x="507" y="20" width="32" height="28" rx="4" fill="#eee"/><text x="523" y="14" font-size="12" text-anchor="middle">15</text><text x="523" y="40" text-anchor="middle">·</text>
+<rect x="543" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="559" y="14" font-size="12" text-anchor="middle">16</text><text x="559" y="40" text-anchor="middle">B</text>
+<rect x="579" y="20" width="32" height="28" rx="4" fill="#e4edf7"/><text x="595" y="14" font-size="12" text-anchor="middle">17</text><text x="595" y="40" text-anchor="middle">C</text>
+<rect x="615" y="20" width="32" height="28" rx="4" fill="#ffe1ba"/><text x="631" y="14" font-size="12" text-anchor="middle">18</text><text x="631" y="40" text-anchor="middle">F</text>
+<path d="M320 78 L132 140" stroke="#668897" stroke-width="2"/>
+<path d="M320 78 L459 140" stroke="#668897" stroke-width="2"/>
+<path d="M132 140 L132 205" stroke="#668897" stroke-width="2"/>
+<path d="M132 205 L63 279" stroke="#668897" stroke-width="2"/>
+<path d="M132 205 L201 279" stroke="#668897" stroke-width="2"/>
+<path d="M459 140 L321 205" stroke="#668897" stroke-width="2"/>
+<path d="M459 140 L459 205" stroke="#668897" stroke-width="2"/>
+<path d="M459 140 L592 205" stroke="#668897" stroke-width="2"/>
+<rect x="264" y="56" width="112" height="44" rx="7" fill="#19435a"/><text x="320" y="83" fill="white" font-weight="bold" text-anchor="middle">Root</text><text x="320" y="92" font-size="13" text-anchor="middle"></text>
+<rect x="76" y="118" width="112" height="44" rx="7" fill="#dfeef4"/><text x="132" y="137" fill="#143749" font-weight="bold" text-anchor="middle">AB</text><text x="132" y="154" font-size="13" text-anchor="middle">1, 6, 11</text>
+<rect x="403" y="118" width="112" height="44" rx="7" fill="#c0eadf"/><text x="459" y="137" fill="#143749" font-weight="bold" text-anchor="middle">BC</text><text x="459" y="154" font-size="13" text-anchor="middle">2, 7, 12, 16</text>
+<rect x="76" y="183" width="112" height="44" rx="7" fill="#c0eadf"/><text x="132" y="202" fill="#143749" font-weight="bold" text-anchor="middle">ABC</text><text x="132" y="219" font-size="13" text-anchor="middle">1, 6, 11</text>
+<rect x="7" y="257" width="112" height="44" rx="7" fill="#ffe8c9"/><text x="63" y="276" fill="#143749" font-weight="bold" text-anchor="middle">ABCD</text><text x="63" y="293" font-size="13" text-anchor="middle">1, 11</text>
+<rect x="145" y="257" width="112" height="44" rx="7" fill="#ffe8c9"/><text x="201" y="276" fill="#143749" font-weight="bold" text-anchor="middle">ABCE</text><text x="201" y="293" font-size="13" text-anchor="middle">6</text>
+<rect x="265" y="183" width="112" height="44" rx="7" fill="#ffe8c9"/><text x="321" y="202" fill="#143749" font-weight="bold" text-anchor="middle">BCD</text><text x="321" y="219" font-size="13" text-anchor="middle">2, 12</text>
+<rect x="403" y="183" width="112" height="44" rx="7" fill="#ffe8c9"/><text x="459" y="202" fill="#143749" font-weight="bold" text-anchor="middle">BCE</text><text x="459" y="219" font-size="13" text-anchor="middle">7</text>
+<rect x="536" y="183" width="112" height="44" rx="7" fill="#ffe8c9"/><text x="592" y="202" fill="#143749" font-weight="bold" text-anchor="middle">BCF</text><text x="592" y="219" font-size="13" text-anchor="middle">16</text>
+</svg>
+<figcaption>図1　A〜Fは順に60、64、68、72、80、84、区切りは92、96、100。各文字列の下に開始位置を記した。BCは16番目でも始まる。1回だけの枝は図に示すが反復の採点からは除く。</figcaption>
+<h3>分岐ができるまで</h3>
+<p>8音目でABCが2回そろう。9音目に初めて伸ばすと、60・64・68・80と60・64・68・72の差の二乗平均平方根（RMS）は4半音で、許容値2を超え、子が二つできる。14音目では72の枝に合流する。17音目では直前にAがなくてもBCが再び成立する。</p>
+<p>長さwでは候補の代表μまでの距離 √(Σᵢ(xᵢ−μᵢ)²/w) が最小のものを選ぶ。同距離なら小さいIDを優先する。初回の延長では過去の各延長と直接比較し、許容内の位置を今回と同じ子へ、外れた位置を個別の子へ入れる。所属に応じて平均を更新し、反復した枝を次に伸ばす。途中で外れた候補は後から全体が近くなっても復帰できない場合がある。分岐のない範囲は各長さを参照できる形で記憶領域を共有できる。</p>
+</section>
+<section><header><span>MUSIC INFORMATION RETRIEVAL</span><span>03   /   METHODS</span></header><footer><span>TAKUYA SHIMIZU</span><span>3 / 5</span></footer>
+<h2>3　同じVMOから二通りに読み出す</h2>
+<p>VMO 0.30.5に音高を1次元で入力し、候補遷移の音高差が2.5未満なら一致を許す。標準版では find_repeated_patterns を lower=1 で呼ぶ。独自に実装したリンク版は、接尾辞リンクの終点 sfx[i] と記録された一致長 lrs[i] を使い、各長さで対応する二つの開始位置を辺で結ぶ。長さごとに辺をたどってつながる位置を一組とする。</p>
+<pre>for i = 1 … N:
+    j ← sfx[i]
+    for w = 2 … min(j, lrs[i]):
+        union(w, i − w, j − w)
+return connected components at each w</pre>
+<p>終点は1始まりで、式の開始位置は0始まりとなる。図1の状態8、13、17は状態3にリンクし、一致長は3、3、2。3音なら最初の2本、2音なら3本すべてを使う。間接的につながるだけで直接は遠い区間も同じ組になり得る。クラスタ法の距離規則を再計算する処理は入れていない。</p>
+<h2>4　四つの問いと共通の採点法</h2>
+<table><tr><th>課題</th><th>埋め込む反復</th><th>採点する組</th></tr>
+<tr><td>分岐</td><td>Pに48、78を足したものを各2回</td><td>Pと展開2組</td></tr>
+<tr><td>途中開始</td><td>24音を2回、内部の短句を単独で1回</td><td>長句2か所と短句3か所</td></tr>
+<tr><td>変奏</td><td>末尾が60と64の2回</td><td>同じ組になるか</td></tr>
+<tr><td>頻度</td><td>12音の先頭部分を長さを変えて反復</td><td>3・6・12音の全出現</td></tr>
+</table>
+<p>各条件24シード。音高45〜82の一様独立な整数で原型と背景を作り、コピーをシャッフルして各コピーの前と最後に背景を10音入れる。変奏以外は同じ配置で、コピー番号と位置の5で割った余りが同じ音を半音上げた版も作る。番号はシャッフル前、位置はコピー内でともに0始まり。短いコピーでは変化しない場合もある。対となる条件で432本、変奏で120本となる。</p>
+<p>最後の音の後で、長さと開始位置集合の重複を除き、2音以上で重ならない出現が少なくとも一対ある組を採用する。厳密復元では指定した全組の長さと開始位置集合が過不足なく一致する必要がある。別の組の出力は許す。包含では余分な開始位置を許す。分岐は所属から判定し、木の辺の保存を要求しない。</p>
+</section>
+<section><header><span>MUSIC INFORMATION RETRIEVAL</span><span>04   /   RESULTS</span></header><footer><span>TAKUYA SHIMIZU</span><span>4 / 5</span></footer>
+<h2>5　複数の階層を同時に取り出せたか</h2>
+<figcaption>表1　各課題144本中の「厳密復元／包含」。括弧内は入力1本あたりの平均出力グループ数。</figcaption>
+<table><tr><th>課題</th><th>クラスタ法</th><th>VMO 標準</th><th>VMO リンク</th></tr>
+<tr><td>分岐</td><td>138 / 144 (94.1)</td><td>4 / 5 (17.0)</td><td>88 / 96 (88.1)</td></tr>
+<tr><td>途中開始</td><td>112 / 140 (291.1)</td><td>16 / 20 (17.0)</td><td>72 / 96 (281.1)</td></tr>
+<tr><td>頻度</td><td>122 / 143 (92.8)</td><td>0 / 0 (22.5)</td><td>85 / 103 (88.7)</td></tr>
+</table>
+<h3>5.1　一つの出だしと二つの展開</h3>
+<p>出だしが3、8、16音の各48本で、共通の4か所と各展開の2か所ずつがそろったのは、クラスタ法で順に42、48、48本、リンク版で27、35、26本、標準版で0、1、3本だった。リンクの展開で標準の一覧になかった分岐を多数回収した一方、出力は約5倍に増えた。</p>
+<h3>5.2　長句の途中と外部に現れる動機</h3>
+<p>24音の長句の第8音から始まる動機を別の場所にも置いた。長短両方の厳密復元は動機が2、4、8音の順に、クラスタ法で18、47、47本、標準版で6、4、6本、リンク版で14、26、32本だった。2音の動機だけに限ると、3か所すべてを含んだのは順に48、16、41本である。</p>
+<aside>2音・シード2・半音変化あり。クラスタの開始位置は18、<b>44</b>、45、64。狙った3組はすべて [73, 71] だった。余分な44番目の [72, 73] は45番目の正解と1音重なる。3か所を拾えても回数は4回になる。</aside>
+<h3>5.3　深さごとの出現回数</h3>
+<p>全12音を2回、先頭6音を1回、さらに先頭3音だけを加え、3音の出現数kを3、5、8とした。各深さの回数は (k, 3, 2) となる。全階層で位置まで合ったのは各48本中、クラスタ法で45、39、38本、リンク版で33、28、24本。標準版では3階層同時の成功がなかった。個々の階層が取り出せた例はある。</p>
+<figcaption>半音変化の有無で背景を共有する。これらは記述統計であり、独立した実楽曲の標本とは扱わない。</figcaption>
+<h3>半音変化の影響</h3>
+<p>3課題を合わせ、変化なしと半音変化ありで厳密復元を比べると、各216本中クラスタ法は187本と185本、標準版は9本と11本、リンク版は129本と116本だった。総数が近くても個々の組の所属が同じとは限らない。</p>
+</section>
+<section><header><span>MUSIC INFORMATION RETRIEVAL</span><span>05   /   INTERPRETATION</span></header><footer><span>TAKUYA SHIMIZU</span><span>5 / 5</span></footer>
+<h2>6　同じ音高差を異なる文脈で調べる</h2>
+<p>末尾だけを4半音変える。他の音が同じなら2区間の直接RMSは4/√wで、4音で許容値2に達する。VMOでは個々の音を比較するので、先行する一致が長くても末尾の音高差自体は縮まらない。実際の所属には他の遷移やクラスタも影響し得る。</p>
+<figcaption>表2　2か所だけが同じ組になった本数（各24本）。左は長さ別の入力、右は同じ16音の反復の末尾から各長さを取り出した結果。右では末尾も背景も共通。</figcaption>
+<table><tr><th>長さ</th><th>RMS</th><th>クラスタ法</th><th>VMO 標準</th><th>VMO リンク</th></tr>
+<tr><td>2</td><td>2.83</td><td>0 / 0</td><td>1 / 0</td><td>1 / 0</td></tr>
+<tr><td>3</td><td>2.31</td><td>0 / 0</td><td>1 / 3</td><td>1 / 4</td></tr>
+<tr><td>4</td><td>2.00</td><td>24 / 24</td><td>0 / 1</td><td>0 / 1</td></tr>
+<tr><td>8</td><td>1.41</td><td>24 / 24</td><td>0 / 0</td><td>0 / 0</td></tr>
+<tr><td>16</td><td>1.00</td><td>24 / 24</td><td>0 / 0</td><td>0 / 0</td></tr>
+</table>
+<p>4音でクラスタ法の判定が変わることはRMSの規則と整合する。右側は既存の24本を再利用し、16音の行は左右で同じ問い合わせとなる。これは分類の性質を示す。人間がどちらの分類を好むかは分からない。</p>
+<h2>7　結論と限界</h2>
+<p>今回の埋め込み条件では、クラスタ木が複数階層を同時に取り出せた本数が多かった。VMOのリンクを展開すると差が縮まり、出力も増えた。測ったのは入力後の候補に答えがあるかどうかで、利用者が選び出せるかは分からない。偶然似た背景音が距離規則を満たしても厳密採点では失敗になる。</p>
+<p>固定閾値、順序依存の割り当て、合成音高、一定の時間配置に限定した。リンクの読み方も一例である。VMOの限界、漏れのない検出、計算速度やメモリの優位性、人間の認知との一致は結論できない。</p>
+<h3>参考文献と再現手順</h3>
+<div class=small>[1] O. Lartillot. Efficient extraction of closed motivic patterns in multi-dimensional symbolic representations of music. ISMIR, 2005.<br>
+ [2] C. Wang &amp; S. Dubnov. Pattern discovery from audio recordings by Variable Markov Oracle: A music information dynamics approach. ICASSP, 2015.<br>
+ [3] C. Wang, J. Hsu &amp; S. Dubnov. Music pattern discovery with Variable Markov Oracle: A unified approach to symbolic and audio representations. ISMIR, 2015.<br>
+ [4] <a href="https://pypi.org/project/vmo/0.30.5/">VMO 0.30.5</a>　·　Julia 1.11.6　·　Python 3.12　·　<a href="https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/main/paper/benchmark/hierarchy">Code, seeds and replication</a>　·　<a href="https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/main/paper/results/hierarchy">Case data</a></div>
+</section></html>
