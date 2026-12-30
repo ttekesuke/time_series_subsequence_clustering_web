@@ -18,7 +18,8 @@
       <div class="viz-row" style="height:35%">
         <StreamsRoll
           ref="complexityTransitionStreamsRollRef"
-          :streamValues="[generate.complexityTransition]"
+          :streamValues="curves.map(c => c.data)"
+          :streamLabels="curves.map(c => c.label)"
           :maxSteps="maxSteps"
           :minValue="0"
           :maxValue="1"
@@ -26,7 +27,7 @@
           :highlightIndices="highlightedIndices"
           :highlightWindowSize="highlightedWindowSize"
           :stepWidth="computedStepWidth"
-          title="Complexity Transition"
+          title="Targets / measured"
           @scroll="onScroll"
         />
       </div>
@@ -78,12 +79,16 @@ type GenerationResult = {
   compressedClusterSpans: CompressedSpan[]
   loading: boolean
   mergeThresholdRatio: number
+  surpriseTransition?: (number | null)[]
+  profile?: { combined: (number | null)[]; surprise: (number | null)[] }
   processingTime: number | null
 }
 type GenerationResponse = {
   timeSeries: number[]
   complexityTransition?: number[]
   compressedClusterSpans?: CompressedSpan[]
+  surpriseTransition?: (number | null)[]
+  profile?: { combined: (number | null)[]; surprise: (number | null)[] }
   processingTime: number | null
 }
 
@@ -97,6 +102,16 @@ const generate = ref<GenerationResult>({
   loading: false,
   mergeThresholdRatio: 0.02,
   processingTime: null
+})
+
+const curves = computed(() => {
+  const g = generate.value
+  return [
+    { label: 'C target', data: g.complexityTransition ?? [] },
+    { label: 'C actual', data: g.profile?.combined ?? [] },
+    { label: 'S target', data: g.surpriseTransition ?? [] },
+    { label: 'S actual', data: g.profile?.surprise ?? [] }
+  ].filter(row => row.data.some(v => v != null))
 })
 
 const onFileSelected = (event: Event) => {
@@ -126,6 +141,8 @@ const handleGenerated = (data: GenerationResponse) => {
   generate.value.timeseries.splice(0, generate.value.timeseries.length, ...(data.timeSeries || []))
   generate.value.complexityTransition = data.complexityTransition || []
 
+  generate.value.profile = data.profile
+  generate.value.surpriseTransition = data.surpriseTransition
   generate.value.processingTime = data.processingTime
 
 }

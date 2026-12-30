@@ -308,6 +308,7 @@ function generate_tokens!(
   concordance::Real=0.0,
   transition_weight::Real=0.0,
   recency::Real=0.0,
+  control=nothing,
   forced_tokens::Dict{Int,VoiceToken}=Dict{Int,VoiceToken}(),
 )::Dict{Int,VoiceToken}
   isempty(voice_ids) && return Dict{Int,VoiceToken}()
@@ -333,9 +334,14 @@ function generate_tokens!(
       state.last_token_by_stream[stream_id] = forced
       continue
     end
-    stream_scores = _candidate_complexity_scores(manager, candidates)
+    stream_scores = control === nothing ? _candidate_complexity_scores(manager, candidates) : Float64[]
     global_candidates = _candidate_means(chosen_embeddings, candidates, state.inventory.dimensions)
-    global_scores = _candidate_complexity_scores(state.global_manager, global_candidates)
+    global_scores = control === nothing ? _candidate_complexity_scores(state.global_manager, global_candidates) : Float64[]
+    if control !== nothing
+      scoring = _time_series_scoring_module()
+      gctx = scoring.profile_context(state.global_manager,"voice_token")
+      sctx = scoring.profile_context(manager,"voice_token")
+    end
     stream_target = clamp(get(stream_targets, stream_id, float(global_target)), 0.0, 1.0)
     previous = get(state.last_token_by_stream, stream_id, nothing)
 
@@ -351,9 +357,11 @@ function generate_tokens!(
       # The per-stream complexity center is the user's direct target. Choose
       # the candidate nearest to it first; global complexity, concordance, and
       # transition history only resolve ties between equally close candidates.
-      target_distance = abs(stream_scores[i] - stream_target)
+      target_distance = control === nothing ? abs(stream_scores[i] - stream_target) :
+        scoring.profile_cost(sctx,candidates[i],stream_target,control,length(chosen_embeddings)+1)
       tiebreak_cost =
-        abs(global_scores[i] - clamp(float(global_target), 0.0, 1.0)) +
+        (control === nothing ? abs(global_scores[i] - clamp(float(global_target), 0.0, 1.0)) :
+          scoring.profile_cost(gctx,global_candidates[i],global_target,control,0)) +
         _concordance_cost(candidates[i], chosen_embeddings, concordance) +
         transition_cost
       if target_distance < best_target_distance - 1e-12 ||

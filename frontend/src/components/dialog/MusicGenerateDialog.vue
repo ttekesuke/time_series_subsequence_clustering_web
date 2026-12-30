@@ -56,6 +56,7 @@
         <v-tabs v-model="activeGenerationTab" density="compact" color="primary" class="generation-tabs">
           <v-tab value="initial-context">1. Initial Context (Past Context)</v-tab>
           <v-tab value="generation-parameters">2. Generation Parameters (Future Targets)</v-tab>
+          <v-tab value="profiles">3. Surprise &amp; scoring</v-tab>
         </v-tabs>
 
         <v-window v-model="activeGenerationTab">
@@ -147,6 +148,20 @@
               </GridContainer>
             </v-card>
           </v-window-item>
+          <v-window-item value="profiles">
+            <v-card variant="outlined" class="pa-3">
+              <div class="d-flex flex-wrap ga-3">
+                <v-select v-model="profileDim" :items="profileDims" label="Dimension" density="compact" />
+                <v-select v-model="profileModes[profileDim]" label="Scoring" :items="modeOptions" density="compact" />
+              </div>
+              <p class="text-caption mb-2">Surprise 0 follows a repeated phrase. Complexity and step count use tab 2.
+                Fixed values and register limits still apply. AREA also controls note selection.</p>
+              <p class="text-caption mb-2">Active profiles: {{ activeProfileNames || 'None (legacy)' }}</p>
+              <GridContainer v-if="['both','surprise'].includes(profileModes[profileDim] ?? '')"
+                :key="profileDim" v-model:rows="surpriseRows" v-model:steps="genSteps" :rowLabelWidth="230"
+                :showRowsLength="false" :showColsLength="false" />
+            </v-card>
+          </v-window-item>
         </v-window>
       </v-card-text>
       <v-card-footer></v-card-footer>
@@ -233,6 +248,7 @@ import {
   normalizeGenerationBpmSeries,
 } from '../../composables/generationPayloadNormalization'
 import {
+  complexityDimensionKeys,
   buildGeneratePolyphonicPayload,
   buildGenerationParamsFromRows,
   buildInitialContextVoicePlan,
@@ -276,7 +292,7 @@ const open = computed({
   set: (v: boolean) => emit('update:modelValue', v)
 })
 
-const activeGenerationTab = ref<'initial-context' | 'generation-parameters'>('initial-context')
+const activeGenerationTab = ref<'initial-context' | 'generation-parameters' | 'profiles'>('initial-context')
 
 /** ========== 実行先切り替え (GitHub Actions / Hosting Server) ========== */
 const runOnGithubActions = computed(() => {
@@ -848,6 +864,44 @@ const makeTimbreDimensionRows = (
 ]
 
 const genSteps = ref<number>(stepsDefault)
+const profileDims = computed(() => [...complexityDimensionKeys, 'tie', ...(voicevoxEnabled.value ? ['voice_token'] : [])])
+const profileDim = ref('area')
+const modeOptions = [
+  { title: 'Legacy complexity', value: 'legacy' },
+  { title: 'Complexity only', value: 'complexity' },
+  { title: 'Surprise only', value: 'surprise' },
+  { title: 'Complexity + Surprise', value: 'both' }
+]
+const profileModes = ref<Record<string,string>>({})
+const profileData = ref<Record<string,GridRowData[]>>({})
+const activeProfileNames = computed(() => profileDims.value.filter(k => profileModes.value[k] !== 'legacy').join(', '))
+const profileFields = ['global', 'center', 'span']
+const loadProfiles = (profiles: Record<string,any> = {}) => {
+  for (const key of profileDims.value) {
+    const p = profiles[key]
+    profileModes.value[key] = p?.mode ?? 'legacy'
+    profileData.value[key] = profileFields.map((field,i) => ({
+      name: ['Global Surprise Target','Stream Surprise Center','Stream Surprise Span'][i]!,
+      shortName: ['Global Surprise','Stream Center','Stream Span'][i]!,
+      data: Array.from({ length: genSteps.value }, (_, j) => Number(p?.[field]?.[j] ?? 0)),
+      config: { min: 0, max: 1, step: 0.01 }
+    }))
+  }
+}
+loadProfiles()
+const surpriseRows = computed({
+  get: () => profileData.value[profileDim.value] ?? [],
+  set: (v: GridRowData[]) => { profileData.value[profileDim.value] = v }
+})
+const savedProfiles = () => Object.fromEntries(profileDims.value
+  .filter(k => profileModes.value[k] !== 'legacy')
+  .map(k => [k, { mode: profileModes.value[k], ...Object.fromEntries(profileFields.map((field,i) =>
+    [field, [...(profileData.value[k]?.[i]?.data ?? [])]])) }]))
+watch(genSteps, n => {
+  for (const rows of Object.values(profileData.value)) {
+    for (const row of rows) row.data = Array.from({ length: n }, (_,i) => row.data[i] ?? 0)
+  }
+})
 const suppressGenWatch = ref(false)
 const mergeThresholdRatio = ref(0.02)
 const voiceInventoryId = ref('ja_voicevox_all')
@@ -1837,6 +1891,7 @@ const applyGenParamsFromPayload = async (payload: any) => {
 
   suppressGenWatch.value = true
   genSteps.value = hydrated.steps
+  loadProfiles(candidate.profiles)
   genRows.value = genRowMetas.map((meta, index) =>
     makeGenRowData(
       meta,
@@ -1860,7 +1915,7 @@ const buildParamsPayload = (jobIdOverride?: string) => {
     lyricsIndex: contextInputIndexByKey.lyrics,
   })
 
-  return buildGeneratePolyphonicPayload({
+  const payload = buildGeneratePolyphonicPayload({
     jobId,
     genParams,
     genSteps: genSteps.value,
@@ -1872,8 +1927,10 @@ const buildParamsPayload = (jobIdOverride?: string) => {
     mergeThresholdRatio: mergeThresholdRatio.value,
     voicevoxEnabled: voicevoxEnabled.value,
     voiceInventoryId: voiceInventoryId.value,
-    legacyTieParams: legacyTieParams.value,
+    legacyTieParams: profileModes.value.tie !== 'legacy' ? null : legacyTieParams.value,
   })
+  if (activeProfileNames.value) payload.generate_polyphonic.profiles = savedProfiles()
+  return payload
 }
 
 const applyParamsPayload = async (payload: any) => {

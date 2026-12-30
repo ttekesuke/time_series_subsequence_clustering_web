@@ -491,6 +491,8 @@ function select_best_values_for_dimension_greedy(
   use_global_score::Bool = true,
   priority_order::Union{Nothing,Vector{Int}} = nothing,
   trace_context::Union{Nothing,Dict{Symbol,Any}} = nothing,
+  control = nothing,
+  dimension = "",
   evaluation_budget = nothing
 )::Vector{Float64}
   n = max(n, 1)
@@ -518,6 +520,11 @@ function select_best_values_for_dimension_greedy(
     metrics = CandidateMetric[]
     sizehint!(metrics, length(range_vec))
 
+    costs = Float64[]
+    if control !== nothing
+      global_ctx = profile_context(mgrs[:global],dimension)
+      stream_ctx = profile_context(actives[stream_idx].manager,dimension)
+    end
     for cand in range_vec
       partial_vals = Tuple{Int,Float64}[]
       for i in 1:n
@@ -552,6 +559,13 @@ function select_best_values_for_dimension_greedy(
         _consume_dimension_evaluations!(evaluation_budget, 1; context="$(dimension_name) candidate")
       end
 
+      if control !== nothing
+        spread = length(ordered_vals)<=1 ? 0.0 : (maximum(ordered_vals)-minimum(ordered_vals))/range_width
+        g = profile_cost(global_ctx,global_vals,global_target,control,0)
+        st = profile_cost(stream_ctx,Float64[cand],stream_targets[stream_idx],control,stream_idx)
+        push!(costs,g+st+(length(ordered_vals)>1 ? _concordance_cost(concordance_weight,spread) : 0.0))
+        continue
+      end
       global_metrics =
         _safe_simulate_add_and_calculate_all_extended(mgrs[:global], global_vals)
       disc = length(ordered_vals) <= 1 ? 0.0 : clamp((maximum(ordered_vals) - minimum(ordered_vals)) / range_width, 0.0, 1.0)
@@ -586,6 +600,10 @@ function select_best_values_for_dimension_greedy(
       ))
     end
 
+    if control !== nothing
+      chosen[stream_idx] = range_vec[argmin(costs)]
+      continue
+    end
     target = stream_idx <= length(stream_targets) ? stream_targets[stream_idx] : 0.5
     best_i, _best_cost, _breakdowns = select_best_polyphonic_candidate_unified_with_cost(
       metrics,
@@ -707,11 +725,11 @@ end
 # ------------------------------------------------------------
 # generate_polyphonic (main)
 # ------------------------------------------------------------
-function generate_polyphonic()
+generate_polyphonic() = generate_polyphonic_params(_subhash(_payload(), "generate_polyphonic"))
+
+function generate_polyphonic_params(gp)
   t0 = time()
 
-  payload = _payload()
-  gp = _subhash(payload, "generate_polyphonic")
   compact_cluster_view = get(gp, "compact_cluster_view", false) == true
   validated_request = _validate_generate_polyphonic_request!(gp)
   evaluation_budget = PolyphonicEvaluationBudget(
@@ -724,6 +742,7 @@ function generate_polyphonic()
   # Params
   # ----------------------------------------------------------
   stream_counts = copy(validated_request.stream_counts)
+  profiles = validate_profiles(gp,length(stream_counts))
 
   voice_counts_present = Config.voicevox_enabled() && haskey(gp, "voice_stream_counts")
   voice_stream_counts = Int[]
@@ -1023,6 +1042,17 @@ function generate_polyphonic()
     return clamp(BAND_LOW_MIN + (idx * BAND_SIZE), BAND_LOW_MIN, BAND_LOW_MAX)
   end
 
+  _dimension_index(key) =
+      key == "vol" ? vol_idx :
+      key == "brightness" ? brightness_idx :
+      key == "noise" ? noise_idx :
+      key == "harmonicity" ? harmonicity_idx :
+      key == "attack" ? attack_idx :
+      key == "decay_sustain" ? decay_sustain_idx :
+      key == "release" ? release_idx :
+      key == "chord_range" ? chord_range_idx :
+      key == "density" ? density_idx : 0
+
   function _resolved_fixed_value_for_stream(key::String, stream_idx::Int)::Float64
     if get(dim_fixed_source, key, "manual_input") != "initial_context_last_step"
       return dim_fixed[key]
@@ -1036,16 +1066,7 @@ function generate_polyphonic()
       return clamp(float(idx) / float(n_bins), 0.0, 1.0)
     end
 
-    idx =
-      key == "vol" ? vol_idx :
-      key == "brightness" ? brightness_idx :
-      key == "noise" ? noise_idx :
-      key == "harmonicity" ? harmonicity_idx :
-      key == "attack" ? attack_idx :
-      key == "decay_sustain" ? decay_sustain_idx :
-      key == "release" ? release_idx :
-      key == "chord_range" ? chord_range_idx :
-      key == "density" ? density_idx : 0
+    idx = _dimension_index(key)
 
     if idx == 0
       return dim_fixed[key]
@@ -2058,6 +2079,8 @@ function generate_polyphonic()
         global_metric_weights=global_metric_weights,
         stream_metric_weights=stream_metric_weights,
         use_global_score=use_global_score,
+        control=profile_targets(profiles,key,step_idx,desired_stream_count),
+        dimension=key,
         priority_order=step_stream_order,
         trace_context=failure_context,
         evaluation_budget=evaluation_budget,
@@ -2103,6 +2126,7 @@ function generate_polyphonic()
     # ---- AREA targets (same style as other dims) ----
 
     area_enabled = get(dim_accept, "area", true)
+    area_control = profile_targets(profiles,"area",step_idx,desired_stream_count)
     area_fixed_target = clamp(dim_fixed["area"], 0.0, 1.0)
     area_global_target = area_enabled ? clamp(_parse_float(array_param(gp, "area_global", idx0)), 0.0, 1.0) : area_fixed_target
     area_center        = area_enabled ? clamp(_parse_float(array_param(gp, "area_center", idx0)), 0.0, 1.0) : area_fixed_target
@@ -2224,6 +2248,7 @@ for s in 1:desired_stream_count
       stream_id=(s <= length(plan.active_ids) ? plan.active_ids[s] : nothing),
       candidate=a,
     )
+    area_control !== nothing && continue
     metrics =
       PolyphonicClusterManager.simulate_add_and_calculate_all_extended(sm, Float64[float(a)])
 
@@ -2246,8 +2271,10 @@ for s in 1:desired_stream_count
   )
 
   m = Dict{Int,Float64}()
+  stream_ctx = area_control === nothing ? nothing : profile_context(sm,"area")
   for (i, a) in enumerate(anchors)
-    m[a] = clamp(scores[i], 0.0, 1.0)
+    m[a] = area_control === nothing ? abs(scores[i]-area_stream_targets[s]) :
+      profile_cost(stream_ctx,Float64[a],area_stream_targets[s],area_control,s)
   end
   push!(per_stream_comp01, m)
 
@@ -2259,7 +2286,7 @@ for s in 1:desired_stream_count
   sizehint!(ranked, length(anchors))
 
   for a in anchors
-    cost = abs(m[a] - t)
+    cost = m[a]
     jump = abs(float(a) - float(pa))          # 実ジャンプ量
     tb   = prefer_big_jump ? -jump : jump     # target高いなら大ジャンプ優先
     push!(ranked, (cost, tb, a))
@@ -2296,6 +2323,8 @@ end
       sizehint!(global_raw_c, length(anchors))
       sizehint!(global_temporal, length(anchors))
 
+      area_costs = Float64[]
+      area_ctx = area_control === nothing ? nothing : profile_context(area_gl,"area")
       for cand_anchor in anchors
         _consume_dimension_evaluations!(evaluation_budget, 1; context="area stage-2 candidate")
         partial_ids = Int[]
@@ -2317,6 +2346,10 @@ end
           stream_id=plan.active_ids[stream_idx],
           candidate=cand_anchor,
         )
+        if area_control !== nothing
+          push!(area_costs,profile_cost(area_ctx,enc,area_global_target,area_control,0))
+          continue
+        end
         metrics = _safe_simulate_add_and_calculate_all_extended(area_gl, enc)
         push!(global_raw_d, isfinite(metrics.distance) ? metrics.distance : 0.0)
         push!(global_raw_q, isfinite(metrics.quantity) ? metrics.quantity : 0.0)
@@ -2331,8 +2364,8 @@ end
       best_area_tiebreak = prefer_big_jump ? -Inf : Inf
 
       for (i, cand_anchor) in enumerate(anchors)
-        g_cost = abs(global_scores[i] - area_global_target)
-        s_cost = abs(get(per_stream_comp01[stream_idx], cand_anchor, 0.0) - area_stream_targets[stream_idx])
+        g_cost = area_control === nothing ? abs(global_scores[i] - area_global_target) : area_costs[i]
+        s_cost = per_stream_comp01[stream_idx][cand_anchor]
 
         decided_vals = Float64[]
         for j in 1:desired_stream_count
@@ -2493,6 +2526,11 @@ end
         global_metrics = PolyphonicClusterManager.ExtendedClusterMetrics[]
         stream_metrics = PolyphonicClusterManager.ExtendedClusterMetrics[]
 
+        costs = Float64[]
+        if area_control !== nothing
+          gctx = profile_context(note_mgrs[:global],"note")
+          sctx = profile_context(note_stream_containers[stream_idx].manager,"note")
+        end
         for cand in chords
           cand_anchor = float(_anchor_from_abs(cand))
         _set_generation_failure_context!(
@@ -2513,6 +2551,11 @@ end
           global_anchor = partial_anchors[cld(length(partial_anchors), 2)]
           global_candidate = Float64[global_anchor]
           stream_candidate = Float64[cand_anchor]
+          if area_control !== nothing
+            push!(costs,profile_cost(gctx,global_candidate,area_global_target,area_control,0) +
+              profile_cost(sctx,stream_candidate,area_stream_targets[stream_idx],area_control,stream_idx))
+            continue
+          end
           push!(
             global_metrics,
             _safe_simulate_add_and_calculate_all_extended(note_mgrs[:global], global_candidate),
@@ -2528,6 +2571,7 @@ end
           end
         end
 
+        area_control !== nothing && return costs
         global_scores = combine_structural_scores(
           Float64[m.distance for m in global_metrics],
           Float64[m.quantity for m in global_metrics],
@@ -2618,6 +2662,7 @@ end
       tie_mgrs = managers["tie"]
       tie_global_mgr = tie_mgrs[:global]
       tie_stream_mgr = tie_mgrs[:stream]
+      tie_control = profile_targets(profiles,"tie",step_idx,desired_stream_count)
       global_target = tie_global_complexity_series[step_idx]
       stream_center = tie_stream_center_series[step_idx]
       stream_span = tie_stream_span_series[step_idx]
@@ -2652,6 +2697,11 @@ end
 
         global_metrics = PolyphonicClusterManager.ExtendedClusterMetrics[]
         stream_metrics = PolyphonicClusterManager.ExtendedClusterMetrics[]
+        tie_costs = Float64[]
+        if tie_control !== nothing
+          gctx = profile_context(tie_global_mgr,"tie")
+          sctx = profile_context(container.manager,"tie")
+        end
         for bit in candidate_bits
           _consume_dimension_evaluations!(evaluation_budget, 1; context="tie candidate")
           _set_generation_failure_context!(
@@ -2664,6 +2714,11 @@ end
           partial_bits = Float64[chosen_ties[s] for s in sort!(collect(keys(chosen_ties)))]
           push!(partial_bits, bit)
           projected_global = sum(partial_bits) / float(length(partial_bits))
+          if tie_control !== nothing
+            push!(tie_costs,profile_cost(gctx,Float64[projected_global],global_target,tie_control,0) +
+              profile_cost(sctx,Float64[bit],stream_targets[slot],tie_control,slot))
+            continue
+          end
           push!(global_metrics, _safe_simulate_add_and_calculate_all_extended(tie_global_mgr, Float64[projected_global]))
           push!(stream_metrics, _safe_simulate_add_and_calculate_all_extended(container.manager, Float64[bit]))
         end
@@ -2687,9 +2742,9 @@ end
         for (candidate_idx, bit) in enumerate(candidate_bits)
           partial_bits = Float64[chosen_ties[s] for s in sort!(collect(keys(chosen_ties)))]
           push!(partial_bits, bit)
-          cost =
+          cost = (tie_control === nothing ?
             abs(global_scores[candidate_idx] - global_target) +
-            abs(stream_scores[candidate_idx] - stream_targets[slot]) +
+            abs(stream_scores[candidate_idx] - stream_targets[slot]) : tie_costs[candidate_idx]) +
             _tie_concordance_cost(partial_bits, concordance)
           if cost < best_cost - 1e-12
             best_cost = cost
@@ -2773,6 +2828,7 @@ end
         concordance=voice_concordance_series[step_idx],
         transition_weight=voice_transition_series[step_idx],
         recency=recency,
+        control=profile_targets(profiles,"voice_token",step_idx,length(voice_ids)),
         forced_tokens=forced_voice_tokens,
       )
     end
@@ -2957,6 +3013,41 @@ end
     "bpmSeries" => bpm_series,
     "stepDurations" => step_durations
   )
+  if !isempty(profiles)
+    # Replay final values, including post-processing, without candidate caches.
+    # Use stable slots rather than averaging away changes between voices.
+    recencies = zeros(length(results))
+    for (i,n) in enumerate(stream_counts)
+      center = _parse_float(array_param(gp,"recency_center",i-1))
+      span = _parse_float(array_param(gp,"recency_spread",i-1))
+      recencies[base_step_index+i] = sum(generate_centered_targets(n,center,span))/n
+    end
+    comparisons = Dict{String,Any}()
+    for (dim,profile) in profiles
+      key = string(dim)
+      key == "voice_token" && continue # token embeddings are not timeSeries columns
+      rows = Vector{Float64}[]
+      for (i,step) in enumerate(results)
+        if key == "tie"
+          push!(rows,Float64[sum(st[tie_idx] for st in step)/length(step)])
+        else
+          vals = key == "area" ?
+            Float64[Config.area_band_low(_anchor_from_abs(st[note_abs_idx])) for st in step] :
+            Float64[st[_dimension_index(key)] for st in step]
+          push!(rows,_encode_streamwise_row(stream_axis,result_stream_ids[i],vals,
+            profile_offset(key)))
+        end
+      end
+      c = profile["mode"]=="surprise" ? nothing : Float64[
+        _parse_float(array_param_alias(gp,i-1,"$(key)_global_complexity_target","$(key)_global"))
+        for i in eachindex(stream_counts)]
+      st = profile["mode"]=="complexity" ? nothing : profile["global"]
+      axes = profile_series(rows,profile_width(key),recencies)
+      comparisons[key] = profile_comparison(axes,base_step_index,c,st)
+    end
+    response["profileComparison"] = comparisons
+    response["processingTime"] = round(time()-t0;digits=Config.PROCESSING_TIME_DIGITS)
+  end
   if !compact_cluster_view
     response["clusters"] = cluster_payload
   end

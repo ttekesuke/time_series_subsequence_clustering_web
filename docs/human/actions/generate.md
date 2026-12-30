@@ -1,5 +1,13 @@
 # 複雑度の目標に沿って数列を伸ばす（generate）
 
+## Complexity と Surprise の個別指定
+
+ClusteringGenerate の Target で Surprise only を選び、初期列を 0,4,6,0,4,6、Surprise を全て 0 にすると、続きの 0,4,6 を維持できる。Complexity + Surprise は二つの目標の両立を試みる。C / S の target と actual を比較する。Legacy complexity は従来の相対評価を再現する。
+
+[共通の計算方法](../domains/metrics.md)
+
+## 従来の処理と共通仕様
+
 `POST /api/web/time_series/generate`
 
 generate.first_elements、complexity_transition、recency_center はカンマ区切り。range_min/max が候補整数の両端。

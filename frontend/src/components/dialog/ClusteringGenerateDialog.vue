@@ -28,14 +28,13 @@
             />
           </div>
 
+          <v-select v-model="profileMode" label="Target" density="compact"
+            :items="[{ title: 'Surprise only', value: 'surprise' }, { title: 'Complexity only', value: 'complexity' },
+                     { title: 'Complexity + Surprise', value: 'both' }, { title: 'Legacy complexity', value: 'legacy' }]" />
+          <p class="text-caption">Surprise 0 follows a repeated phrase. New contexts use the nearest past value when possible. Blanks mean no prediction.</p>
           <div class="mb-4">
-            <GridContainer
-              v-model:rows="complexityRows"
-              :rowLabelWidth="120"
-              v-model:steps="complexitySteps"
-              :showRowsLength="false"
-              :showColsLength="true"
-            />
+            <GridContainer :key="profileMode" v-model:rows="activeTargets" :rowLabelWidth="150"
+              v-model:steps="complexitySteps" :showRowsLength="false" :showColsLength="true" />
           </div>
 
           <div class="mb-4">
@@ -75,7 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 const props = defineProps({
   modelValue: Boolean,
   progress: { type: Object, required: false },
@@ -170,9 +169,24 @@ const firstRows = computed({
   get: () => [rows.value[0] || fallbackFirstRow()],
   set: (v) => { rows.value[0] = (v && v[0]) ? v[0] : (rows.value[0] || fallbackFirstRow()) }
 })
-const complexityRows = computed({
-  get: () => [rows.value[1] || fallbackComplexityRow()],
-  set: (v) => { rows.value[1] = (v && v[0]) ? v[0] : (rows.value[1] || fallbackComplexityRow()) }
+const profileMode = ref('surprise')
+const surprise = ref<GridRowData>({ ...fallbackComplexityRow(), name: 'surprise', shortName: 'Surprise' })
+const activeTargets = computed({
+  get: () => {
+    const c = rows.value[1] ?? fallbackComplexityRow()
+    if (profileMode.value === 'surprise') return [surprise.value]
+    return profileMode.value === 'both' ? [c, surprise.value] : [c]
+  },
+  set: (v: GridRowData[]) => {
+    if (profileMode.value !== 'surprise' && v[0]) rows.value[1] = v[0]
+    const row = v.find(r => r.name === 'surprise')
+    if (row) surprise.value = row
+  }
+})
+watch(complexitySteps, n => {
+  for (const row of [rows.value[1], surprise.value]) {
+    if (row) row.data = Array.from({ length: n }, (_, i) => row.data[i] ?? 0)
+  }
 })
 const recencyRows = computed({
   get: () => [rows.value[2] || fallbackRecencyRow()],
@@ -190,7 +204,9 @@ const handleGenerateTimeseries = async () => {
     const recencyCenter = (rows.value[2] && Array.isArray(rows.value[2].data)) ? rows.value[2].data.join(',') : ''
     const payload = {
       generate: {
-        complexity_transition: complexity,
+        profile_mode: profileMode.value,
+        complexity_transition: profileMode.value === 'surprise' ? '' : complexity,
+        surprise_transition: ['surprise','both'].includes(profileMode.value) ? surprise.value.data.join(',') : '',
         first_elements: firstElems,
         range_min: rangeMin.value,
         range_max: rangeMax.value,

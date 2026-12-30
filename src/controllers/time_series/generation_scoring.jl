@@ -1,3 +1,5 @@
+include(joinpath(@__DIR__, "causal_profile.jl"))
+
 struct ScalarMetricCalibrator
   center::Float64
   scale::Float64
