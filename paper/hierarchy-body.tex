@@ -39,8 +39,8 @@
 \smallskip Independent Researcher\par\medskip
 \begin{minipage}{.94\textwidth}\small
 \textbf{\bi{要旨}{Abstract}}\quad
-\bi{旋律の一部が異なる結末に続いたり、長い主題の断片が独立して現れたりすると、最長の反復だけから各音型の出現回数を読み取ることは難しい。本稿では、音を受け取るたびに直近の2音を調べ、既存の反復候補を伸ばして、長さごとの出現位置と平均音高列を木に記録する逐次接頭辞部分列クラスタリング（IPSC）を提案する。最大長を与えず、合成単旋律552本でVariable Markov Oracle（VMO）と比較した。共通部分と二つの展開の出現位置を同時に過不足なく復元した入力は144本中、IPSCで138本、VMOの標準出力で4本、接尾辞リンクを展開した場合で88本だった。一方、平均出力数は順に94.1、17.0、88.1組であり、短い音型には余分な位置も混入した。処理時間も課題である。別の長句実験では、旧版のクラスタ法による構築と抽出に平均311.9ミリ秒を要し、固定閾値VMOの5.0ミリ秒より大幅に遅かった。}
-{When a melody leads to several endings, or part of it occurs on its own, retaining only long repeats can obscure how often each figure occurs. We propose Incremental Prefix-Based Subsequence Clustering (IPSC). At every pitch arrival it examines the newest pair and extends active matches, storing occurrence positions and mean sequences at successive depths of a tree. We compared IPSC with two readouts of a Variable Markov Oracle (VMO) on 552 synthetic monophonic streams without specifying a maximum length. IPSC recovered the exact starts of a common opening and both continuations in 138 of 144 streams, versus 4 for native VMO and 88 after suffix-link expansion. The respective mean outputs were 94.1, 17.0 and 88.1 groups. Short figures frequently attracted extra positions. Computational cost is a substantial limitation. In a separate long-phrase benchmark, an earlier clustering implementation took 311.9 ms per stream for construction and extraction, versus 5.0 ms for fixed-threshold VMO.}
+\bi{旋律の一部が異なる結末に続いたり、長い主題の断片が独立して現れたりすると、最長の反復だけから各音型の出現回数を読み取ることは難しい。本稿では、音を受け取るたびに直近の2音を調べ、既存の反復候補を伸ばして、長さごとの出現位置と平均音高列を木に記録する逐次接頭辞部分列クラスタリング（IPSC）を提案する。最大長を与えず、合成単旋律552本でVariable Markov Oracle（VMO）と比較した。共通部分と二つの展開の出現位置を同時に過不足なく復元した入力は144本中、IPSCで138本、VMOの標準出力で4本、接尾辞リンクを展開した場合で88本だった。別に、変奏の位置と幅を制御し、方式ごとに検証集合で許容値を選んだ。評価5,808本での厳密復元率は同じ順に66.4\%、21.1\%、37.1\%だった。16音のうち1音を12半音変えた場合、IPSCは末尾の変化で48本すべてを復元し、先頭の変化では1本も復元できなかった。短い音型では余分な位置が混入した。構築と抽出の平均時間は726本で順に8.49、1.83、2.44ミリ秒であり、IPSCは最も遅かった。}
+{When a melody leads to several endings, or part of it occurs on its own, retaining only long repeats can obscure how often each figure occurs. We propose Incremental Prefix-Based Subsequence Clustering (IPSC). At every pitch arrival it examines the newest pair and extends active matches, storing occurrence positions and mean sequences at successive depths of a tree. We compared IPSC with two readouts of a Variable Markov Oracle (VMO) on 552 synthetic monophonic streams without specifying a maximum length. IPSC recovered the exact starts of a common opening and both continuations in 138 of 144 streams, versus 4 for native VMO and 88 after suffix-link expansion. In a separate experiment varying the magnitude and position of pitch changes, we selected each tolerance on validation data. Exact recovery on 5,808 evaluation streams was 66.4\%, 21.1\% and 37.1\%, respectively. For an octave change in a 16-note figure, IPSC recovered all 48 sets when the last note changed and none when the first changed. Short groups often included extra starts. IPSC was slowest on average, with construction and extraction taking 8.49 ms per stream versus 1.83 and 2.44 ms for the two VMO readouts on 726 streams.}
 \par\smallskip\textbf{\bi{キーワード}{Keywords}}\quad
 \bi{音楽情報処理、反復音型、逐次クラスタリング、接尾辞リンク}{music information retrieval, melodic repetition, incremental clustering, suffix links}
 \end{minipage}\par\vspace{6mm}}]
@@ -87,7 +87,8 @@
 \subx{研究目的と貢献}{Objective and contributions}
 \bi{筆者は、入力中のどの音からも新しい反復が始まり得るという考えから、各開始位置での照合を並行して進める方法を設計した。本稿では、共通の先頭部分（接頭辞）から伸びる木を構築する手順を示す。次に、別の表現であるVMOから複数の長さを取り出す方法を実装し、同じ位置集合を検索できるかを比較する。音楽認知は研究の動機の一つだが、実験で測るのは記録された位置の復元である。}
 {We designed IPSC around the possibility that a new recurrence begins at any note, even during a longer match. We specify how to grow a tree of shared beginnings (prefixes), implement a multi-length readout of a different representation, the VMO, and compare which sets of positions are retrievable. Musical listening motivates the questions. The measurements concern positions in an index and require no assumptions about how listeners encode music.}
-
+\bi{まず固定した許容値で階層構造の検索を調べる。次に、同じ幅の音高変化でも、先頭と末尾のどちらで生じるかによって復元の成否が変わるかを、方式別に許容値を選んで検証する。}
+{We first examine hierarchical retrieval at fixed tolerances. We then select tolerances separately to test whether moving a pitch change from the beginning to the end affects recovery.}
 
 \secx{関連研究}{Related work}
 \subx{反復と包含関係}{Repetition and containment}
@@ -245,14 +246,14 @@ d_w(u,v)=\sqrt{\frac{1}{w}\sum_{j=1}^{w}(u_j-v_j)^2}.
 \bi{VMOも音が届くたびに過去の一致を更新できるため、最大長を与えないという条件を共有できる。本実験では公開版0.30.5\cite{pkg}に1次元の音高を渡す。状態$i$は第$i$音までを読んだ時点を表す。$\mathrm{trn}[i]$は遷移先の一覧、$\mathrm{sfx}[i]$は類似した末尾の過去の終点、$\mathrm{rsfx}[j]$は$j$を指す状態の一覧、$\mathrm{lrs}[i]$は記録された反復接尾辞長である。}
 {VMO can update matches as notes arrive without an upper length. We use version 0.30.5 \cite{pkg} with scalar pitch features. State $i$ represents the stream through pitch $i$. The array $\mathrm{trn}[i]$ lists forward destinations. The suffix link $\mathrm{sfx}[i]$ points to a previous endpoint, $\mathrm{rsfx}[j]$ lists links arriving at $j$, and $\mathrm{lrs}[i]$ records the repeated suffix length.}
 
-\bi{新しい状態を直前の状態に接続し、直前の接尾辞リンク先から候補遷移を調べる。音高差が2.5未満の候補があれば最小差の遷移を選ぶ。なければ前方遷移を追加し、さらに短い接尾辞を試す。公開実装は共通接尾辞長を計算し、逆リンクを使ってより長い一致の有無を確認する。}
-{The incremental routine connects the previous state to the new one, then examines transitions from the previous state's suffix target. It chooses the closest destination at the first state with a pitch difference below 2.5. If none qualifies, it adds a forward transition and tries a shorter suffix. The package computes a common suffix length and checks reverse links for a possible longer match.}
+\bi{新しい状態を直前の状態に接続し、直前の接尾辞リンク先から候補遷移を調べる。音高差が閾値$\tau$未満の候補があれば最小差の遷移を選ぶ。なければ前方遷移を追加し、さらに短い接尾辞を試す。公開実装は共通接尾辞長を計算し、逆リンクを使ってより長い一致の有無を確認する。}
+{The incremental routine connects the previous state to the new one, then examines transitions from the previous state's suffix target. It chooses the closest destination at the first state with a pitch difference below $\tau$. If none qualifies, it adds a forward transition and tries a shorter suffix. The package computes a common suffix length and checks reverse links for a possible longer match.}
 
 \begin{algo}{\bi{VMOの状態追加（概要）}{VMO incremental update (outline)}}
 \lnx{0}{Add state $i$ and transition $(i-1)\to i$}
 \lnx{0}{$p\gets i-1$;\quad $k\gets\mathrm{sfx}[p]$;\quad $j\gets0$}
 \lnx{0}{\kw{while} $k\ne\mathrm{null}$ \kw{do}}
-\lnx{1}{$A\gets\{a\in\mathrm{trn}[k]:|x_a-x_i|<2.5\}$}
+\lnx{1}{$A\gets\{a\in\mathrm{trn}[k]:|x_a-x_i|<\tau\}$}
 \lnx{1}{\kw{if} $A\ne\varnothing$ \kw{then}}
 \lnx{2}{$j\gets\arg\min_{a\in A}|x_a-x_i|$;\quad\kw{break}}
 \lnx{1}{add $k\to i$;\quad $p\gets k$;\quad $k\gets\mathrm{sfx}[k]$}
@@ -477,23 +478,126 @@ $w$&RMS&IPSC&N&L&IPSC&N&L\\\midrule
 \end{table}
 
 
-\subx{別実験で観測した処理時間}{Runtime in a separate benchmark}
-\bi{処理速度の面で提案手法は不利であった。表\ref{time}は公開済みの境界復元実験\cite{old}の数値である。現行の552本に対する計測値でも、最適化後の再計測値でもない。各入力に6～10音の短句と表中の長さの長句を各3回配置し、4音以上の組を出力した。}
-{Processing speed was a weakness of the proposed approach. Table~\ref{time} reports earlier boundary-retrieval experiments \cite{old}. These measurements predate subsequent optimizations and do not time the 552 streams in this study. Each earlier stream contained three copies each of a 6--10-note figure and a longer phrase of the indicated length. Export began at four notes.}
+\secx{許容値と変奏位置の影響}{Thresholds and the position of a change}
+\subx{階層検索における閾値の再検討}{Revisiting the hierarchy tasks}
+\bi{前節でVMOの閾値を2.5としたのは、整数の音高差で2半音までを許すためである。これはIPSCの窓全体に対する許容値2と同じ判定を保証しない。そこでRQ1、2、4の合計432本で、厳密復元数を最大にするVMOの閾値を読み出し別に選んだ。RQ3は分類の変化を観察する課題なので除いた。}
+{The original VMO cutoff of 2.5 admits integer pitch differences up to two semitones. This choice does not equate a transition test to a window RMS test. We therefore selected a cutoff for each VMO readout by maximizing joint exact recovery across 432 new RQ1, RQ2 and RQ4 streams. RQ3 measures a grouping response and supplied no selection labels.}
+
+\bi{シード24～47で0.5から38.5まで1刻みで試し、同点なら平均出力数が少ない設定、次いで小さい閾値を選んだ。別のシード48～71の432本で、標準版（N）は閾値2.5から0.5への変更で37本から97本に、リンク展開版（L）は2.5から1.5への変更で248本から314本に改善した。IPSCは2に固定して374本だった。この比較ではVMOだけを調整した。}
+{We swept 0.5 to 38.5 in unit steps on seeds 24--47, breaking ties by fewer groups and then smaller cutoffs. On 432 further streams (seeds 48--71), changing the cutoff from 2.5 to 0.5 raised native (N) recovery from 37 to 97. For expanded VMO (L), moving from 2.5 to 1.5 raised recovery from 248 to 314. IPSC recovered 374 at its original tolerance of two. Only VMO was tuned in this check.}
+
+\bi{この評価のRQ2で短句が2音の48本に限ると、長句も含む同時厳密復元はIPSCが17本、Nが16本、Lが27本だった。元の生成規則では、24音の第8、9音と単独の短句の両音はいずれも変化の対象外である。そこで次の実験では、短句そのものに変化を加えた。}
+{For the 48 two-note RQ2 cases in this evaluation, joint exact recovery of both widths favored L (27) over IPSC (17) and N (16). The original perturbation schedule left notes eight and nine of both long copies and both notes of the standalone figure unchanged. The next experiment changes pitches within the target itself.}
+
+\subx{変奏を加える位置の制御}{Controlling the position of variation}
+\bi{同じ原型の3回の出現を、長さ$w=2,4,8,16,32,64$ごとに調べた。原型と背景の各音を45～82の整数から一様に抽出し、各出現の前と最後に10音ずつ背景を置いた。全長は$3w+40$音となる。RQ2と異なり、3回とも独立した区間に置き、指定長の位置集合を一つだけ採点した。検出器には長さも位置も与えない。}
+{We planted three separate occurrences of one template of length $w\in\{2,4,8,16,32,64\}$. Template and background pitches were sampled uniformly from the integers 45--82. Ten background notes preceded each occurrence and ten more followed the last, giving $3w+40$ notes. Unlike RQ2, this experiment scores one set of three starts at one width, with no embedding in a longer phrase. The detectors receive neither starts nor widths.}
+
+\bi{無変化を対照とし、1回の出現の第1音、第$w/2+1$音、末尾のいずれかを1、2、3、5、12半音変えた。別条件ではある出現の先頭と別の出現の末尾を同じ幅だけ変え、残る1回は原型を保った。3コピーの並べ方は6通りを均等に用いた。2音では中央を除くため16条件、他は各21条件で計121条件となる。}
+{Alongside unchanged controls, we shifted one pitch in one copy by 1, 2, 3, 5 or 12 semitones at position 1, $w/2+1$ or $w$. A fourth configuration changed the opening of one copy and the end of another by the same magnitude, leaving the third intact. We balanced the six permutations of the copies. Omitting the middle position at width two gives 16 conditions there and 21 at each other width, or 121 in total.}
+
+\bi{18シードの2,178本で各方式の許容値を個別に選んだ。厳密復元数、包含数の順に最大化し、同点なら小さい値を選んだ。IPSCでは初期15点に8点を加え、VMOでは各16点を試した。選んだ値を全長で固定し、別の48シードの5,808本を評価した。同じシードと長さでは背景と原型を共有する。}
+{We selected each setting independently on 2,178 streams (18 seeds), maximizing exact count, then coverage, then preferring the smaller value. We supplemented 15 initial IPSC settings with eight more and tested 16 per VMO readout. Each selected value was held fixed across widths for 5,808 evaluation streams (48 other seeds). Conditions sharing a seed and width reuse a template and background.}
 
 \begin{table}[!ht]\centering\small
-\capx{過去の構築・抽出時間（ミリ秒／入力）。固定版と適応版はVMO標準抽出。リンク展開版の時間は未計測。}{Earlier construction and extraction time in ms per stream. Both VMO settings used native extraction. Expansion was not timed.}\label{time}
-\begin{tabular}{lrr}\toprule
-\bi{長句の音数}{Long phrase}&23--41&81--129\\
-\bi{入力数}{Streams}&36&12\\\midrule
-\bi{クラスタ法（旧版）}{Earlier clustering}&15.94&311.87\\
-VMO \bi{固定閾値}{fixed}&2.75&4.99\\
-VMO \bi{適応閾値}{adaptive}&21.27&40.04\\\bottomrule
+\capx{変奏実験の5,808本。組数は入力あたりの全長の平均出力数。}{Variation experiment, 5,808 streams. Groups are mean output counts across all widths per stream.}\label{tuned}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}\toprule
+&\bi{閾値}{Cutoff}&\bi{厳密}{Exact}&\bi{包含}{Covered}&\bi{組数}{Groups}\\\midrule
+IPSC&4.25&3,854&4,436&551.0\\
+N&3.5&1,224&1,344&19.9\\
+L&3.5&2,157&2,405&480.0\\\bottomrule
 \end{tabular}
 \end{table}
 
-\bi{Julia 1.11.6とPython 3.12で初回実行を済ませ、各入力3回の中央値を入力間で平均した。入出力と採点は除外した。適応版では情報率に基づく閾値探索を含む。長句81～129音ではクラスタ法は固定版の約62倍、適応版の約7.8倍の時間を要した。候補から境界を選ぶ後処理は別計測で、それぞれ94.3、0.9、0.7ミリ秒だった。短い条件では適応版より速い。}
-{After warm-up in Julia 1.11.6 and Python 3.12, we averaged the per-stream medians of three trials, excluding I/O and scoring. Adaptive VMO included information-rate threshold selection. With 81--129-note phrases, clustering took about 62 times as long as fixed VMO and 7.8 times as long as adaptive VMO. Separate boundary selection took another 94.3, 0.9 and 0.7 ms respectively. In the shorter suite, clustering was faster than adaptive VMO.}
+\subx{長さと変奏位置による違い}{Effects of width and position}
+\bi{表\ref{tuned}の厳密復元率はIPSCが66.4\%、Nが21.1\%、Lが37.1\%だった。厳密復元は該当する組の位置集合が一致すれば成立し、他の組は減点しない。IPSCの出力数はNの約28倍である。図\ref{widthplot}ではIPSCとLの差が4音以上で広がる。IPSCでも16音の847本から64音の716本に減少した（各1,008本）。}
+{Exact recovery in Table~\ref{tuned} reached 66.4\% for IPSC, 21.1\% for N and 37.1\% for L. One exact group suffices regardless of other groups. IPSC returned about 28 times as many groups as N. Figure~\ref{widthplot} shows a gap between IPSC and L from four notes onward. Even for IPSC, recovery fell from 847 at width 16 to 716 at width 64 (each out of 1,008).}
+
+\begin{figure}[!ht]\centering
+\begin{tikzpicture}[x=1.18cm,y=.037cm,font=\footnotesize]
+\foreach \v in {0,25,50,75,100}{\draw[gray,dotted](0,\v)--(5.3,\v);\node[left] at (0,\v){\v};}
+\draw (0,100)--(0,0)--(5.3,0);
+\foreach \w [count=\i from 0] in {2,4,8,16,32,64}{\node[below] at (\i+.18,0){\w};}
+\foreach \vals/\sty/\mark in {{58,601,803,847,829,716}/solid/*,{58,413,424,456,405,401}/dashed/square,{72,183,212,198,261,298}/dotted/triangle}{
+\foreach \n [count=\i from 0,remember=\h as \prev (initially 0)] in \vals{
+\pgfmathsetmacro{\h}{100*(\n/(\i==0?768:1008))}
+\ifnum\i>0\draw[thick,\sty](\i-.82,\prev)--(\i+.18,\h);\fi
+\draw[fill=black](\i+.18,\h)circle(1.3pt);}}
+\node[right] at (5.25,71){IPSC};\node[right] at (5.25,40){L};\node[right] at (5.25,29){N};
+\end{tikzpicture}
+\capx{音数別の厳密復元率（\%）。2音は768本、他は各1,008本。}{Exact recovery (\%) by note count. Width two has 768 trials, all others 1,008 each.}\label{widthplot}
+\end{figure}
+
+\bi{16音中の1音を12半音変えた場合、IPSCの厳密復元数は第1音で0、第9音と第16音で各48だった（各48本）。NとLは3条件とも0だった。図\ref{prefixgate}に、変化した音を初めて含む時点の距離を示す。}
+{For a 12-semitone change in a 16-note template, IPSC recovered 0 of 48 groups at note 1 but all 48 at note 9 and all 48 at note 16. Neither VMO readout recovered any of these groups. Figure~\ref{prefixgate} illustrates how the timing of the first comparison can produce this asymmetry.}
+
+\begin{figure}[!ht]\centering
+\begin{tikzpicture}[x=.32cm,y=.58cm,font=\footnotesize]
+\foreach \y/\p/\d/\n in {2/1/8.49/0,1/9/4.00/48,0/16/3.00/48}{
+\foreach \i in {1,...,16}{\draw(\i,\y)rectangle +(1,.52);}
+\fill (\p,\y) rectangle +(1,.52);
+\node at (19,\y+.26){\d};\node at(23,\y+.26){\n/48};}
+\node at (9,3){\bi{変化した音（黒）}{Changed pitch (black)}};
+\node at (19,3){RMS};\node at (23,3){\bi{厳密}{Exact}};
+\end{tikzpicture}
+\capx{変化を初めて含む接頭辞の直接距離とIPSCの実測値。比較長は上から2、9、16音。}{Direct RMS at the first affected comparison (widths 2, 9 and 16) and observed IPSC recovery.}\label{prefixgate}
+\end{figure}
+
+\subx{2音に限った探索的分析}{Exploratory two-note analysis}
+\bi{全長共通の設定ではIPSCとLの厳密復元はともに58本だった。IPSCでは500本で3か所を同じ組に含めたが、うち442本で余分な位置を除けなかった。そこで検証集合の2音の条件だけで許容値を選び直した（表\ref{two}）。IPSCの厳密復元は22.4\%に上がった一方、包含は500本から269本に減った。これは対象長を想定し、同じ評価集合を再利用した事後分析である。}
+{With a common setting across widths, IPSC and L each recovered 58 exact two-note sets. IPSC covered all three starts in 500 trials, but in 442 of these every covering group included extra starts. We then repeated selection using only two-note validation cases (Table~\ref{two}). IPSC exact recovery rose to 22.4\%, while coverage fell from 500 to 269. This exploratory analysis assumes a target width and reuses the evaluation set.}
+
+\begin{table}[!ht]\centering\small
+\capx{2音の768本。左は全長、右は2音だけで閾値を選定。}{Two-note results (768 trials). Selection across widths (left) or at width two alone (right).}\label{two}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}\toprule
+&\multicolumn{3}{c}{\bi{全長}{All widths}}&\multicolumn{3}{c}{\bi{2音}{Two notes}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+&$t$&\bi{厳密}{Exact}&\bi{包含}{Cover}&$t$&\bi{厳密}{Exact}&\bi{包含}{Cover}\\\midrule
+IPSC&4.25&58&500&1.5&172&269\\
+N&3.5&72&178&1.5&118&146\\
+L&3.5&58&291&2.5&112&252\\\bottomrule
+\end{tabular}
+\end{table}
+
+\secx{構築と抽出の処理時間}{Construction and extraction time}
+\bi{変奏実験の評価用シードの先頭6個について全121条件を計測した。Intel Xeon Platinum 8573C上でJulia 1.11.6とPython 3.12を用い、各入力で初回実行後に3回測定した。その中央値を入力間で平均した。木またはオラクルの構築と組の抽出を含み、入力の読込、通信、採点は除いた。}
+{We timed all 121 conditions for the first six evaluation seeds on an Intel Xeon Platinum 8573C using Julia 1.11.6 and Python 3.12. We averaged per-stream medians of three runs after one warm-up per input. Timing included tree or oracle construction and group extraction, excluding input loading, communication and scoring.}
+
+\begin{table}[!ht]\centering\small
+\capx{変奏実験の平均処理時間（ミリ秒／入力）。入力長は$3w+40$。}{Mean milliseconds per stream in the variation study. Input length is $3w+40$.}\label{time}
+\begin{tabular}{rrrrr}\toprule
+$w$&$n$&IPSC&N&L\\\midrule
+2&96&0.29&0.78&0.75\\
+4&126&0.45&0.83&0.87\\
+8&126&0.77&1.05&1.05\\
+16&126&2.26&1.46&1.56\\
+32&126&7.55&2.26&2.85\\
+64&126&37.64&4.28&7.15\\\midrule
+\bi{全体}{All}&726&8.49&1.83&2.44\\\bottomrule
+\end{tabular}
+\end{table}
+
+\bi{IPSCは8音以下で最も速く、64音でLの約5.3倍の時間を要した（表\ref{time}）。別に、過去の長句実験\cite{old}の12本（長句81～129音、出力4音以上）を同じ実装版で再計測した。IPSC（2）は193.73、N（2.5）は10.27、L（1.5）は26.49ミリ秒だった。括弧内は閾値である。境界の後処理は含まない。旧版の311.87ミリ秒とは計測環境が異なり、差を最適化だけに帰せない。}
+{IPSC was fastest through width eight but took 5.3 times as long as L at width 64 (Table~\ref{time}). We also retimed the 12 archived long inputs \cite{old} (81--129-note phrases, minimum export width four) with the same code revision. At cutoffs 2, 2.5 and 1.5, IPSC, N and L took 193.73, 10.27 and 26.49 ms respectively, excluding boundary selection. The earlier 311.87 ms clustering result came from a different session, precluding attribution of the difference solely to optimization.}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 \secx{考察}{Discussion}
 \subx{木の保持と読み出しの効果}{What the readout contributes}
@@ -504,23 +608,25 @@ VMO \bi{適応閾値}{adaptive}&21.27&40.04\\\bottomrule
 {The output burden is particularly clear in RQ2. IPSC and L return about 291 and 281 groups per stream, versus 17 for N. A high retrieval count offers little assurance that a short ranked list would contain the answer.}
 
 \subx{先頭での変化と末尾での変化}{Early and late changes}
-\bi{RQ3で観測した4音の境界は式(\ref{rms})から説明できる。4音の末尾に4半音の違いがあると距離は2となる。同じ違いを先頭に移すと2音の時点で距離が約2.83となる。他に候補がない場合は延長を始められず、4音全体で距離が2になっても同じ経路では回復できない。これは判定規則から得られる例であり、RQ3では先頭の変更を試していない。}
-{Equation~(\ref{rms}) explains the four-note transition in RQ3. A terminal four-semitone change gives distance two at width four. Moving the same change to the first note gives distance 2.83 at width two. With no other matching candidates, extension cannot begin, even though the complete four-note distance is two. This is an implication of the rule. RQ3 tested only terminal changes.}
+\bi{他の音がすべて一致し、第$j$音だけが12半音異なる場合、変化が初めて比較に入る長さは$m=\max(2,j)$で、原型との距離は$12/\sqrt m$となる。第1音では8.49で閾値4.25を超え、第9音では4、第16音では3となる。先頭で別の枝に進むと、全長の距離が小さくても同じ経路には戻れない。実際の比較先は更新される代表列であり、この計算は原型が代表の場合を示す。VMOでは12半音差の遷移は閾値3.5を通らないが、別の遷移やリンクによる回収の可否は入力に依存する。}
+{If only note $j$ differs by 12 semitones, the first affected comparison is at $m=\max(2,j)$, with direct RMS $12/\sqrt m$. This gives 8.49 at the opening, above 4.25, but 4 at note nine and 3 at note sixteen. Once the paths split, a small final distance cannot reunite them. This calculation assumes the template is the representative. Actual representatives evolve. A VMO transition across a 12-semitone difference fails at 3.5, though other transitions and links may still support recovery.}
+
 
 \subx{速度と分析用途}{Cost and potential uses}
-\bi{過去の長句12本で抽出した組はクラスタ法が計62,394組、固定版VMOが100組だった。候補の列挙量が大きく異なるため、時間差を木構造だけに帰することはできない。分析用途では、出現位置の差から反復間隔を、代表列からの距離から変奏の幅を調べられる。拍の規則性を論じるには、音の順番に加えて実際の発音時刻を使う必要がある。}
-{Across the 12 longer streams the earlier clustering implementation exported 62,394 groups and fixed VMO exported 100. The disparity in output volume prevents attribution of the runtime gap solely to the tree. For analysis, starts can support queries about recurrence intervals and deviations from a mean can describe variation. Investigating a regular beat would additionally require onset times.}
+\bi{変奏実験の64音条件では、IPSCとLが平均2,297組と2,021組、Nが36組を出力した。長さとともに入力長と出力量も増え、実装言語も異なる。時間差を木構造だけで説明することはできない。}
+{At width 64, IPSC and L exported means of 2,297 and 2,021 groups, compared with 36 for N. Both stream length and output volume increase with width. These implementations also use different languages, so the timing gap cannot be attributed solely to the tree.}
+
 
 \secx{限界と今後の課題}{Limitations and future work}
-\bi{実験では単旋律の絶対音高を用い、移調、音の挿入・脱落、和音、テンポ変化を扱っていない。乱数背景は実楽曲の音階や和声の制約を再現しない。対となる入力は背景を共有するため、本数を独立な楽曲標本とみなせない。許容値と入力順による感度、別のVMO読み出し、同じ出力予算での順位付けは未検証である。}
-{The study uses absolute monophonic pitches. It does not test transposition, insertions, deletions, chords or tempo changes. Random backgrounds lack the tonal constraints of repertoire. Paired inputs share backgrounds and cannot be treated as independent pieces. Sensitivity to thresholds and order, alternative oracle readouts and ranking at matched output budgets remain open.}
+\bi{実験では単旋律の絶対音高を用い、移調、音の挿入・脱落、和音、テンポ変化を扱っていない。乱数背景は実楽曲の音階や和声の制約を再現しない。対となる入力は背景を共有するため、本数を独立な楽曲標本とみなせない。変奏後も同じ原型に由来すれば正解とした。探索した閾値の数と範囲は方式ごとに異なる。入力順による感度、別のVMO読み出し、同じ出力予算での順位付けは未検証である。}
+{The study uses absolute monophonic pitches. It does not test transposition, insertions, deletions, chords or tempo changes. Random backgrounds lack the tonal constraints of repertoire. Paired inputs share backgrounds and cannot be treated as independent pieces. Labels track template identity even after large changes. The grids differ in size and range. Sensitivity to order, alternative oracle readouts and ranking at matched output budgets remain open.}
 
 \bi{今後は独立した注釈のある楽譜での評価と、同じ入力・同じ抽出条件での構築時間、照会時間、ピークメモリの分離計測が必要である。オンライン更新であっても実時間処理に間に合うとは限らない。人間の聴取過程との一致には別の検証を要する。}
 {Future tests should use independently annotated scores and measure construction, query time and peak memory separately on matched inputs and export rules. Incremental updates alone do not establish real-time performance. Agreement with human listening would require independent evidence.}
 
 \secx{結論}{Conclusion}
-\bi{IPSCは、直近2音からの探索と既存候補の延長を並行し、共通部分とその後の異なる展開を長さ別に保持する。合成音列の3課題では、二つのVMO読み出しに比べて必要な位置集合を同時に復元できた入力が多かった。短い音型への余分な所属と長い反復での計算負担は残る。用途に合わせて、保持すべき階層と出力する組を区別することが今後の課題である。}
-{IPSC tests the latest pair alongside longer continuations, retaining shared openings and their continuations at successive depths. It supplied all required position sets more often than either VMO readout on the three planted retrieval tasks. Extra occurrences in short groups and the cost of long repeats remain important constraints. An open design question is which retained levels should be presented to an analyst.}
+\bi{IPSCは、直近2音からの探索と既存候補の延長を並行し、共通部分とその後の異なる展開を長さ別に保持する。合成音列の3課題では、二つのVMO読み出しに比べて必要な位置集合を同時に復元できた入力が多かった。変奏実験では先頭の一致が続くほど後の大きな音高差を許容できたが、先頭での分岐は回復できなかった。短い音型への余分な所属と長い反復での計算負担は残る。用途に合わせて、保持すべき階層と出力する組を区別することが今後の課題である。}
+{IPSC tests the latest pair alongside longer continuations, retaining shared openings and their continuations at successive depths. It supplied all required position sets more often than either VMO readout on the three planted retrieval tasks. A shared prefix can accommodate a large later pitch change, whereas an early split prevents recovery along that path. Extra occurrences in short groups and the cost of long repeats remain important constraints. An open design question is which retained levels should be presented to an analyst.}
 
 \appendix
 \secx{実験の再現と監査}{Replication and audit}
@@ -547,6 +653,9 @@ VMO \bi{適応閾値}{adaptive}&21.27&40.04\\\bottomrule
 
 \bi{Julia 1.11.6を1スレッドで用い、Python側ではNumPy 2.3.5、SciPy 1.17.0、VMO 0.30.5を使用した。\texttt{compare.py}が音列と全組を出力し、\texttt{check.py}が同じ記録から厳密復元と包含を再判定する。この検査は採点の整合性を確認する。別実装による検出器自体の検証ではない。}
 {The run used single-threaded Julia 1.11.6, NumPy 2.3.5, SciPy 1.17.0 and VMO 0.30.5. The driver \texttt{compare.py} exports pitches and groups. The checker \texttt{check.py} recomputes exact and coverage outcomes from those records. This checks scoring consistency while sharing the underlying detector outputs.}
+\subx{追加実験の再現}{Replication of the additional studies}
+\bi{追加実験で用いた実装は\cite{data}の版\texttt{c767d5a}である。付属資料の\texttt{study}で階層検索の再評価と長句の再計測を、\texttt{experiment}で変奏実験を再現できる。後者の乱数初期値は$100s+w$で、検証に$s=10000$～10017、評価に20000～20047を用いた。変化の向きは12半音動かしても音域に収まるように選んだ。探索した値は各ディレクトリの\texttt{validation.csv}に収録した。}
+{Additional runs use revision \texttt{c767d5a} of the repository in \cite{data}. The supplement provides \texttt{study} for hierarchy sensitivity and long-input timings and \texttt{experiment} for the position study. The latter initializes Python's generator with $100s+w$ for $s=10000$--10017 (validation) and 20000--20047 (evaluation). The direction of change keeps even a 12-semitone shift in range. Each directory lists tested settings in \texttt{validation.csv}.}
 \section*{\bi{再現手順}{Reproducibility}}
 \bi{公開リポジトリ\cite{data}の\texttt{paper/benchmark/hierarchy}に生成、検出、照合の手順を収録した。実験ログの開始位置は0始まりであり、本稿の図と例では1を加えた。}
 {The scripts under \texttt{paper/benchmark/hierarchy} in \cite{data} generate, detect and score the streams. Add one to the zero-based starts in the machine-readable traces to obtain the positions used here.}

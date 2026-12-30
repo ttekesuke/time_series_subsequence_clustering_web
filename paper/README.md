@@ -8,7 +8,7 @@
 
     latexmk -xelatex hierarchy.tex hierarchy-ja.tex
 
-階層検索の結果は552本の合成音列から集計した。速度表には[旧版の別実験](results/vmo-local/README.md)を使用した。現行IPSCとVMOリンク展開版の実行時間を比較する資料ではない。旧HTMLは初版の記録として残している。
+階層検索552本の固定閾値比較に加え、第8節でVMOの閾値を再検討し、別の変奏実験で各方式の閾値を個別に選定した（検証2,178本、評価5,808本）。第9節の速度は実装 c767d5a の測定値。[追加実験の再現コードと測定結果](results/hierarchy/supplement.zip) を展開し、study と experiment の README を参照。旧HTMLは初版の記録として残している。
 
 ## 過去の境界復元実験と関連資料
 
