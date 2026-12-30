@@ -1019,6 +1019,29 @@ const parameterSections = computed<ParameterSection[]>(() => {
       valueRows(dim.key), 0, dim.max, dim.resolution
     ))
   })
+  for (const [key, p] of Object.entries<any>(generateParams.value.profiles ?? {})) {
+    if (p.mode === 'complexity') continue
+    const labels = ['global', 'center', 'span']
+    sections.push({
+      key: key + '-surprise', title: key.toUpperCase() + ' Surprise', labels,
+      streams: labels.map(k => Array(initialStepCount.value).fill(null).concat(p[k] ?? [])),
+      min: 0, max: 1, resolution: 0.01
+    })
+  }
+  const comparison = lastResultJson.value?.profileComparison ?? {}
+  for (const [key, axes] of Object.entries<any>(comparison)) {
+    for (const [axis, values] of Object.entries<any>(axes)) {
+      const label = axis === 'combined' ? 'Complexity' : 'Surprise'
+      const error = values.mae == null ? '—' : Number(values.mae).toFixed(3)
+      sections.push({
+        key: key + '-replay-' + axis,
+        title: key.toUpperCase() + ' ' + label + ' MAE ' + error + ' (' + values.count + '/' + values.target.length + ')',
+        labels: ['Global target', 'Measured'],
+        streams: [values.target, values.measured].map(row => Array(initialStepCount.value).fill(null).concat(row)),
+        min: 0, max: 1, resolution: 0.01
+      })
+    }
+  }
   return sections
 })
 

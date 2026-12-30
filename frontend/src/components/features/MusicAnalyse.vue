@@ -53,6 +53,13 @@
 
       <div class="analysis-area">
         <div class="analysis-toolbar">
+          <select v-if="analysedViewMode === 'Complexity' && result.dimensions.note?.profile"
+            v-model="metricView" aria-label="Analysis metrics">
+            <option value="profile">Complexity / Surprise</option>
+            <option value="match">Exact context length</option>
+            <option value="detail">Profile details</option>
+            <option value="original">Original values</option>
+          </select>
           <label for="music-analysis-scope">Scope</label>
           <select id="music-analysis-scope" v-model="analysisScope">
             <option value="global">Global</option>
@@ -104,8 +111,8 @@
               :stepWidth="computedStepWidth"
               :minValue="0"
               :maxValue="maxValueForSection(section)"
-              :valueResolution="analysisScope !== 'concordance' && (section.key === 'stream_count' || section.key === 'chord_range' || section.key === 'area') ? 1 : 0.01"
-              :title="section.title + (analysisScope === 'concordance' ? ' Concordance' : isDirectValueDimension(section.key) ? ' Value' : ' Complexity')"
+              :valueResolution="showProfiles && metricView === 'match' ? 1 : !showProfiles && analysisScope !== 'concordance' && (section.key === 'stream_count' || section.key === 'chord_range' || section.key === 'area') ? 1 : 0.01"
+              :title="section.title + (showProfiles ? ' Profile' : analysisScope === 'concordance' ? ' Concordance' : isDirectValueDimension(section.key) ? ' Value' : ' Complexity')"
               resizable
               @resize-height="height => analysisRowHeights[section.key] = height"
               @scroll="onScroll"
@@ -167,6 +174,8 @@
             label="Merge threshold ratio"
           />
 
+          <v-text-field v-model.number="profileRecency" type="number" min="0" max="1" step="0.01"
+            label="Profile recency (0 = all history, 1 = latest match)" />
           <v-radio-group
             v-model="pitchClusterMode"
             label="Pitch clustering"
@@ -229,7 +238,9 @@ type AxisBundle = {
   shape?: Array<number | null>
   mass?: Array<number | null>
 }
+type ProfileAxes = Record<string, (number | null)[]>
 type DimensionResult = {
+  profile?: { global: ProfileAxes; streams: Record<string,ProfileAxes> }
   values: {
     global: Array<number | null>
     streams: Record<string, Array<number | null>>
@@ -274,6 +285,12 @@ const analysisProgressMessage = ref('')
 const analysisProgressPercent = ref(0)
 const cancellationRequested = ref(false)
 let analysisPollToken = 0
+const profileRecency = ref(0)
+const metricView = ref('profile')
+const profileKeys = computed(() => metricView.value === 'match' ? ['exactLength'] : metricView.value === 'detail'
+  ? ['diversity','shape','mass','occurrence'] : ['combined','surprise','confidence'])
+const showProfiles = computed(() => metricView.value !== 'original' && analysedViewMode.value === 'Complexity'
+  && analysisScope.value !== 'concordance' && !!result.value?.dimensions.note?.profile)
 const mergeThresholdRatio = ref(0.02)
 const pitchClusterMode = ref<'absolute' | 'interval'>('absolute')
 const analysedViewMode = ref<'Cluster' | 'Complexity'>('Complexity')
@@ -377,7 +394,7 @@ const sections = computed(() => {
   const data = result.value
   if (!data) return []
   return data.dimensionOrder
-    .filter(key => !!data.dimensions[key])
+    .filter(key => !!data.dimensions[key] && (!showProfiles.value || !!data.dimensions[key]?.profile))
     .filter(key => analysedViewMode.value !== 'Cluster' || !isDirectValueDimension(key))
     .filter(key => key !== 'stream_count' || analysisScope.value === 'global')
     .filter(key => analysisScope.value !== 'concordance' ||
@@ -390,7 +407,9 @@ const metricLabels = ['Diversity', 'Shape', 'Mass']
 const hasConcordance = computed(() => sections.value.some(section =>
   section.dimension.values.concordance.some(value => value != null)
 ))
-const visibleMetricLabels = computed(() => analysisScope.value === 'concordance' ? ['Concordance'] : metricLabels)
+const visibleMetricLabels = computed(() => analysisScope.value === 'concordance' ? ['Concordance'] :
+  showProfiles.value ? (metricView.value === 'match' ? ['Exact length (0 = fallback or missing)'] : metricView.value === 'detail' ? ['Diversity','Shape','Mass (inverse)','Occurrence'] :
+    ['Complexity','Surprise','Confidence']) : metricLabels)
 const metricColor = (index: number) => 'hsl(' + ((index * 137.5) % 360) + ', 70%, 45%)'
 
 const axisBundleFor = (section: any): AxisBundle => {
@@ -400,6 +419,11 @@ const axisBundleFor = (section: any): AxisBundle => {
 }
 
 const complexityStreams = (section: any) => {
+  if (showProfiles.value) {
+    const p = section.dimension.profile
+    const axes = analysisScope.value === 'global' ? p.global : p.streams[analysisScope.value]
+    return profileKeys.value.map(k => axes?.[k] ?? [])
+  }
   if (analysisScope.value === 'concordance') return [section.dimension.values.concordance]
   if (isDirectValueDimension(section.key)) {
     const values = section.dimension.values as DimensionResult['values']
@@ -412,11 +436,13 @@ const complexityStreams = (section: any) => {
 }
 
 const complexityLabels = (section: { key: string }) =>
-  analysisScope.value !== 'concordance' && isDirectValueDimension(section.key)
+  !showProfiles.value && analysisScope.value !== 'concordance' && isDirectValueDimension(section.key)
     ? [titleMap[section.key] ?? section.key]
     : visibleMetricLabels.value
 
 const maxValueForSection = (section: { key: string; dimension: DimensionResult }) => {
+  if (showProfiles.value) return metricView.value === 'match'
+    ? complexityStreams(section)[0]?.reduce((m: number,x: number | null) => Math.max(m,x ?? 0),1) ?? 1 : 1
   if (section.key === 'stream_count') return Math.max(result.value?.streams.length ?? 0, 1)
   if (section.key === 'area' && analysisScope.value !== 'concordance') return 127
   if (section.key !== 'chord_range' || analysisScope.value === 'concordance') return 1
@@ -540,6 +566,7 @@ const submitMusicXml = async () => {
       source_type: sourceType.value,
       merge_threshold_ratio: Number(mergeThresholdRatio.value),
       pitch_cluster_mode: pitchClusterMode.value,
+      profile_recency: Number(profileRecency.value),
     }
 
     if (sourceType.value === 'upload') {

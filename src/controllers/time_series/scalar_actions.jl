@@ -41,11 +41,11 @@ function analyse()
   return response
 end
 
-function generate()
+generate() = generate_scalar(_subhash(_payload(), "generate"))
+
+function generate_scalar(p)
   t0 = time()
 
-  payload = _payload()
-  p = _subhash(payload, "generate")
 
   first_elements = _parse_csv_ints(string(get(p, "first_elements", "")))
   complexity_targets = _parse_csv_floats(string(get(p, "complexity_transition", "")))
@@ -62,6 +62,20 @@ function generate()
 
   min_window_size = Config.SUBSEQUENCE_MIN_WINDOW_SIZE
   calculate_distance_when_added_subsequence_to_cluster = false
+
+  surprise = _parse_csv_floats(string(get(p,"surprise_transition","")))
+  mode = get(p,"profile_mode",isempty(surprise) ? "legacy" : "both")
+  mode in ("both","surprise","complexity","legacy") ||
+    _invalid_generate_request("invalid_profile","Unknown profile_mode")
+  use_c = mode != "surprise"
+  use_s = mode in ("both","surprise")
+  steps = use_c ? length(complexity_targets) : length(surprise)
+  if mode != "legacy"
+    steps > 0 && (!use_s || length(surprise)==steps) &&
+      all(v->0<=v<=1, vcat(complexity_targets,surprise,recency_centers)) ||
+      _invalid_generate_request("invalid_profile","Check active curve lengths and [0,1] values")
+  end
+  width = max(candidate_max_master-candidate_min_master,1)
 
   manager = PolyphonicClusterManager.Manager(
     Vector{Float64}[[float(v)] for v in first_elements],
@@ -86,38 +100,48 @@ function generate()
 
   results = copy(first_elements)
 
-  for (step_idx, target_val) in enumerate(complexity_targets)
+  for step_idx in 1:steps
+    target_val = use_c ? complexity_targets[step_idx] : nothing
     candidates = collect(candidate_min_master:candidate_max_master)
     manager.recency = step_idx <= length(recency_centers) ? clamp(recency_centers[step_idx], 0.0, 1.0) : 0.0
-    calibrator = build_extended_metric_calibrator(manager)
-    raw_dist = Float64[]
-    raw_quantity = Float64[]
-    raw_complexity = Float64[]
-    temporal_metrics = PolyphonicClusterManager.OccurrenceIntervalMetrics[]
-    sizehint!(raw_dist, length(candidates))
-    sizehint!(raw_quantity, length(candidates))
-    sizehint!(raw_complexity, length(candidates))
-    sizehint!(temporal_metrics, length(candidates))
+    if mode != "legacy"
+      ctx = profile_context(manager.data,width,manager.recency)
+      result_value = argmin(candidates) do candidate
+        score = profile_score(ctx,Float64[candidate])
+        (profile_loss(score,target_val,use_s ? surprise[step_idx] : nothing),
+         something(score.shape,0.0),candidate)
+      end
+    else
+      calibrator = build_extended_metric_calibrator(manager)
+      raw_dist = Float64[]
+      raw_quantity = Float64[]
+      raw_complexity = Float64[]
+      temporal_metrics = PolyphonicClusterManager.OccurrenceIntervalMetrics[]
+      sizehint!(raw_dist, length(candidates))
+      sizehint!(raw_quantity, length(candidates))
+      sizehint!(raw_complexity, length(candidates))
+      sizehint!(temporal_metrics, length(candidates))
 
-    for candidate in candidates
-      metrics =
-        PolyphonicClusterManager.simulate_add_and_calculate_all_extended(manager, Float64[candidate])
-      push!(raw_dist, metrics.distance)
-      push!(raw_quantity, metrics.quantity)
-      push!(raw_complexity, metrics.complexity)
-      push!(temporal_metrics, metrics.occurrence_intervals)
+      for candidate in candidates
+        metrics =
+          PolyphonicClusterManager.simulate_add_and_calculate_all_extended(manager, Float64[candidate])
+        push!(raw_dist, metrics.distance)
+        push!(raw_quantity, metrics.quantity)
+        push!(raw_complexity, metrics.complexity)
+        push!(temporal_metrics, metrics.occurrence_intervals)
+      end
+
+      scores = combine_structural_scores(
+        raw_dist,
+        raw_quantity,
+        raw_complexity,
+        temporal_metrics;
+        calibrator=calibrator,
+      )
+      result_index = select_candidate_by_complexity_score(scores, float(target_val))
+      result_value = candidates[result_index + 1]
+
     end
-
-    scores = combine_structural_scores(
-      raw_dist,
-      raw_quantity,
-      raw_complexity,
-      temporal_metrics;
-      calibrator=calibrator,
-    )
-    result_index = select_candidate_by_complexity_score(scores, float(target_val))
-    result_value = candidates[result_index + 1]
-
     push!(results, result_value)
     PolyphonicClusterManager.add_data_point_permanently!(manager, Float64[result_value])
     PolyphonicClusterManager.update_caches_permanently!(manager)
@@ -126,7 +150,7 @@ function generate()
   processing_time_s = round(time() - t0; digits=Config.PROCESSING_TIME_DIGITS)
 
   complexity_transition_stream = Any[missing for _ in first_elements]
-  append!(complexity_transition_stream, complexity_targets)
+  append!(complexity_transition_stream, use_c ? complexity_targets : fill(missing,steps))
 
   response = Dict(
     "compressedClusterSpans" => PolyphonicClusterManager.compressed_clusters_payload(manager),
@@ -134,6 +158,11 @@ function generate()
     "complexityTransition" => complexity_transition_stream,
     "processingTime" => processing_time_s
   )
+  if mode != "legacy"
+    response["surpriseTransition"] = vcat(fill(nothing,length(first_elements)),use_s ? surprise : fill(nothing,steps))
+    recencies = vcat(zeros(length(first_elements)),[i<=length(recency_centers) ? recency_centers[i] : 0.0 for i in 1:steps])
+    response["profile"] = profile_series(manager.data,width,recencies)
+  end
   if get(p, "compact_cluster_view", false) != true
     response["clusteredSubsequences"] = PolyphonicClusterManager.clusters_to_timeline(manager)
     response["clusters"] = PolyphonicClusterManager.clusters_to_dict(manager)

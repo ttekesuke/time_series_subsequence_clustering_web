@@ -1,5 +1,13 @@
 # 歌詞トークン、音響埋め込み、VOICEVOX
 
+## Complexity と Surprise の個別指定
+
+generate_tokens! の control は省略時に従来動作。指定時は埋め込み列に profile_cost を適用する。声部の誤差を優先し、全体・協調・遷移コストは同点判定に使う。
+
+[共通の計算方法](../domains/metrics.md)
+
+## 従来の処理と共通仕様
+
 歌詞を決める段階と、決めた歌詞を音にする段階は別々に動く。生成済みJSONのvoicePlanが両者の受け渡しになる。
 
 | 処理・条件 | コード上の識別子 | 状態・出力 |

@@ -1,5 +1,15 @@
 # 複数の声部を一歩ずつ作曲する（generate_polyphonic）
 
+## Complexity と Surprise の個別指定
+
+generate_polyphonic.profiles は任意。例は {"area":{"mode":"both","global":[0,0.2],"center":[0,0.2],"span":[0,0]}}。キーは次元契約の10種、tie、voice_token。各 mode は complexity / surprise / both。後二者は全3配列を stream_counts と同長、各値 0..1 で渡す。complexity の目標は既存フィールド。省略した次元は従来の評価。旧 tie_center 形式は新しい tie 曲線に切り替えてから使う。
+
+[共通の計算方法](../domains/metrics.md)
+
+新方式の結果は profileComparison に全体の目標、出力から再計算した値、平均絶対誤差（MAE）、有効件数を保存する。声部別の曲線と voice_token はこの集計には含めない。AREA は最終音の帯域で測り直す。
+
+## 従来の処理と共通仕様
+
 | 項目 | 契約 |
 |---|---|
 | HTTP | `POST /api/web/time_series/generate_polyphonic` |

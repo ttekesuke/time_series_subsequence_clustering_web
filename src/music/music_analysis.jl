@@ -815,6 +815,8 @@ function _analyse_manager(
   )
 end
 
+include("music_profiles.jl")
+
 function analyse_music_payload(
   params,
   scoring;
@@ -822,6 +824,10 @@ function analyse_music_payload(
   cancel_check=nothing,
 )
   analysis_started_at = time()
+  recency = get(params,"profile_recency",nothing)
+  if recency !== nothing && !(recency isa Real && !(recency isa Bool) && 0<=recency<=1)
+    throw(RequestError("invalid_profile_recency","profile_recency must be in [0,1]"))
+  end
   _check_analysis_cancel(cancel_check)
   _notify_analysis_progress(progress_callback, Dict{String,Any}(
     "phase" => "parsing",
@@ -1078,7 +1084,7 @@ function analyse_music_payload(
 
     if dim == "stream_count"
       global_display = copy(stream_count)
-      dimensions[dim] = Dict(
+      dimensions[dim] = Dict{String,Any}(
         "values"=>Dict("global"=>global_display, "streams"=>stream_values_payload, "concordance"=>concordance))
       @info "[analyse_music] dimension values ready" dimension=dim elapsed_s=round(time() - dimension_started_at; digits=2)
       continue
@@ -1097,7 +1103,7 @@ function analyse_music_payload(
         active_vals = Float64[float(stream_source[id][step]) for id in stream_ids if !isempty(notes_by_stream[id][step])]
         concordance[step] = _concordance(active_vals, 1.0)
       end
-      dimensions[dim] = Dict(
+      dimensions[dim] = Dict{String,Any}(
         "values"=>Dict("global"=>global_display, "streams"=>stream_values_payload, "concordance"=>concordance))
       @info "[analyse_music] dimension values ready" dimension=dim elapsed_s=round(time() - dimension_started_at; digits=2)
       continue
@@ -1125,7 +1131,7 @@ function analyse_music_payload(
           sum(active_vals) / float(length(active_vals))
         concordance[step] = _concordance(active_vals, range_max - range_min)
       end
-      dimensions[dim] = Dict(
+      dimensions[dim] = Dict{String,Any}(
         "values"=>Dict("global"=>global_display, "streams"=>stream_values_payload, "concordance"=>concordance))
       @info "[analyse_music] dimension values ready" dimension=dim elapsed_s=round(time() - dimension_started_at; digits=2)
       continue
@@ -1161,7 +1167,7 @@ function analyse_music_payload(
         contextual_min_width=Config.DEFAULT_CONTEXTUAL_MIN_WIDTH,
         compact_cluster_view=compact_cluster_view, log_label="$(dim)/global",
         progress_callback=progress_callback, cancel_check=cancel_check)
-      dimensions[dim] = Dict(
+      dimensions[dim] = Dict{String,Any}(
         "values"=>Dict("global"=>global_display, "streams"=>stream_values_payload, "concordance"=>concordance),
         "analysis"=>Dict("global"=>Dict("axes"=>analysed_global["axes"], "raw"=>analysed_global["raw"]), "streams"=>stream_analysis_payload),
         "clusters"=>Dict("global"=>analysed_global["clusters"], "streams"=>stream_clusters_payload),
@@ -1200,7 +1206,7 @@ function analyse_music_payload(
       stream_axis_offset=offset,
       stream_axis_capacity=max(length(stream_ids), 1),
       compact_cluster_view=compact_cluster_view, log_label="$(dim)/global")
-    dimensions[dim] = Dict(
+    dimensions[dim] = Dict{String,Any}(
       "values"=>Dict("global"=>global_display, "streams"=>stream_values_payload, "concordance"=>concordance),
       "analysis"=>Dict("global"=>Dict("axes"=>analysed_global["axes"], "raw"=>analysed_global["raw"]), "streams"=>stream_analysis_payload),
       "clusters"=>Dict("global"=>analysed_global["clusters"], "streams"=>stream_clusters_payload),
@@ -1208,6 +1214,13 @@ function analyse_music_payload(
     @info "[analyse_music] dimension analysis done" dimension=dim elapsed_s=round(time() - dimension_started_at; digits=2)
   end
 
+  if recency !== nothing
+    for key in ("note","area","vol","chord_range","density","tie")
+      dimension = dimensions[key]
+      dimension["profile"] = music_profiles(scoring,key,dimension["values"],stream_ids,recency;
+        check=()->_check_analysis_cancel(cancel_check))
+    end
+  end
   if compact_cluster_view
     for dimension in values(dimensions)
       delete!(dimension, "clusters")

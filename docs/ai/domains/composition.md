@@ -1,5 +1,13 @@
 # 初期コンテキストから多声曲を作る
 
+## Complexity と Surprise の個別指定
+
+MusicGenerateDialog の loadProfiles / savedProfiles は次元別の選択と Global / Center / Span を保存・復元する。MusicGenerate では Surprise 曲線を追加表示。従来の描画・音源用 timeSeries は同じ形式。
+
+[共通の計算方法](../domains/metrics.md)
+
+## 従来の処理と共通仕様
+
 入力は初期の演奏と、今後の各ステップで達成したい制御値。出力はそのまま再生できる音符・音色の列で、初期区間も含む。
 
 | 処理・条件 | コード上の識別子 | 状態・出力 |

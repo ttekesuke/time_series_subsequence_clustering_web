@@ -1,5 +1,13 @@
 # MusicXMLを同期解析する（analyse_music）
 
+## Complexity と Surprise の個別指定
+
+MusicAnalyse で Profile recency を設定し、曲を読み込む。Complexity / Surprise、Profile details、Original values を切り替えられる。Profile は絶対音高を使い、Interval contour は従来のクラスタ表示に作用する。楽譜から復元できないシンセの音色・歌詞埋め込みは対象外。曲頭の空欄は予測材料が足りないことを示す。
+
+[共通の計算方法](../domains/metrics.md)
+
+## 従来の処理と共通仕様
+
 `POST /api/web/time_series/analyse_music`
 
 analyse_music.source_type は upload または asap。前者は musicxml_text、後者は composer・folder・xml_score を使う。

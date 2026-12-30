@@ -1,5 +1,13 @@
 # MusicXMLを同期解析する（analyse_music）
 
+## Complexity と Surprise の個別指定
+
+analyse_music.profile_recency は省略可能な数値 0..1。指定時のみ dimensions[key].profile.global と .streams[id] に曲線を追加する。対象は note / area / vol / chord_range / density / tie。既存の analysis.axes は維持。profile は各時点の観測前の履歴で評価する。絶対音高と楽譜上の観測値を使うため、生成時の中間 AREA、休符、タイ、分割された声部と一致しない場合がある。
+
+[共通の計算方法](../domains/metrics.md)
+
+## 従来の処理と共通仕様
+
 | 項目 | 契約 |
 |---|---|
 | HTTP | `POST /api/web/time_series/analyse_music` |

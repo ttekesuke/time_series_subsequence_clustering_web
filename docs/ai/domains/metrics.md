@@ -1,5 +1,15 @@
 # 候補の仮追加と複雑度の採点
 
+## Complexity と Surprise の個別指定
+
+[causal_profile.jl](../../../src/controllers/time_series/causal_profile.jl) の profile_context / profile_score / profile_series を共有。確定履歴の逆順に Z 法を適用し、完全一致する最長の末尾に続いた値を1位置1票とする。完全一致がなければ距離1未満の最近傍1時点へ戻す。exactLength が 0 で surprise が有効ならこの補完。根拠がなければ null。距離 d は値域幅で割り 1 で飽和。票は最新の対象からの経過 t で (1−recency)^t 倍。Surprise は 1−max(票数/最大票数 × (1−d))。confidence は最大票の割合×文脈類似度。
+
+combined は shape（直前との差）、diversity（過去の行との時間加重平均距離）、mass（最長再利用長 L に対して 1/(1+L)、履歴全長の一致は0）、occurrence（同じ行の直近2間隔の絶対差÷大きい間隔）の有効項の平均。新方式は近似クラスタ木の総和や候補間の再正規化を使わない。Merge threshold はクラスタ表示と従来方式に作用する。両軸指定なら大きい方の絶対誤差を最小化。単系列では次に小さい方を比較。多声では各スコープの最大誤差に既存の制約コストも合わせる。全履歴の再分析は系列ごとに二次時間、各時点の作業領域は線形。検証は [profile_replay.jl](../../../scripts/profile_replay.jl) を参照。
+
+音高と AREA の距離は AREA_MOVE_BINS で許される最大移動量（現在は12半音）を基準にする。Exact context length は完全一致した直前の長さ。0 の場合は近い値からの補完、または予測材料不足を表す。
+
+## 従来の処理と共通仕様
+
 「この値を次に置いたら、これまでの繰り返し方がどう変わるか」を候補ごとに試す。目標値は候補選択に使う尺度で、画面にある観測済みの音量や音高とは別の量である。
 
 | 処理・条件 | コード上の識別子 | 状態・出力 |

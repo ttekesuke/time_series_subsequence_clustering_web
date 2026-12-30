@@ -1,5 +1,13 @@
 # 複雑度の目標に沿って数列を伸ばす（generate）
 
+## Complexity と Surprise の個別指定
+
+generate.profile_mode は legacy / complexity / surprise / both。surprise_transition は complexity_transition と同じ CSV。both では同じ長さが必要。無効な軸の目標は null。surprise_transition も mode も省略した場合は legacy。新方式は response.profile と surpriseTransition を返す。例は {"generate":{"first_elements":"0,4,6,0,4,6","range_min":0,"range_max":11,"profile_mode":"surprise","surprise_transition":"0,0,0"}}。
+
+[共通の計算方法](../domains/metrics.md)
+
+## 従来の処理と共通仕様
+
 | 項目 | 契約 |
 |---|---|
 | HTTP | `POST /api/web/time_series/generate` |
