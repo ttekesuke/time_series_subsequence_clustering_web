@@ -1,9 +1,16 @@
 # 可変長反復の逐次延長とクラスタ構造化
-## 階層と分岐の取り出し（現行論文）
+
+## 音高時系列における近似反復部分列の逐次階層クラスタリング（IPSC）
 
 [English PDF](hierarchy.pdf) · [日本語 PDF](hierarchy-ja.pdf) · [再現手順](benchmark/hierarchy/README.md) · [集計](results/hierarchy/summary.csv)
 
-以下は過去の境界復元実験と関連資料。
+日英共通の [LaTeX 本文](hierarchy-body.tex) を [英語版](hierarchy.tex) と [日本語版](hierarchy-ja.tex) から読み込む。XeLaTeX、TikZ、fontspec、Liberation Serif/Sans/Mono、日本語版には Noto Serif/Sans CJK JP が必要。paper ディレクトリで以下を実行する。
+
+    latexmk -xelatex hierarchy.tex hierarchy-ja.tex
+
+階層検索の結果は552本の合成音列から集計した。速度表には[旧版の別実験](results/vmo-local/README.md)を使用した。現行IPSCとVMOリンク展開版の実行時間を比較する資料ではない。旧HTMLは初版の記録として残している。
+
+## 過去の境界復元実験と関連資料
 
 
 [English paper (PDF): Recovering Phrase Boundaries at Unknown Lengths in Symbolic Pitch Streams](vmo-comparison.pdf) · [VMO comparison source](vmo-comparison.tex)

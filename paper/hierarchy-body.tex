@@ -1,0 +1,567 @@
+\documentclass[11pt,a4paper,twocolumn]{article}
+\usepackage[margin=20mm,top=19mm,bottom=22mm]{geometry}
+\usepackage{fontspec,amsmath,amssymb,booktabs,tikz,graphicx,url}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\bi}[2]{\ifjp#1\else#2\fi}
+\setmainfont{Liberation Serif}
+\setsansfont{Liberation Sans}
+\setmonofont{Liberation Mono}[Scale=.88]
+\ifjp
+\setmainfont{Noto Serif CJK JP}[ItalicFont={Liberation Serif Italic}]
+\setsansfont{Noto Sans CJK JP}
+\XeTeXlinebreaklocale "ja"
+\XeTeXlinebreakskip=0pt plus .1pt
+\renewcommand{\baselinestretch}{1.21}
+\renewcommand{\figurename}{図}
+\renewcommand{\tablename}{表}
+\renewcommand{\refname}{参考文献}
+\else
+\renewcommand{\baselinestretch}{1.12}
+\fi
+\setlength{\columnsep}{7mm}
+\setlength{\parindent}{1em}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\newcommand{\secx}[2]{\section{\bi{#1}{#2}}}
+\newcommand{\subx}[2]{\subsection{\bi{#1}{#2}}}
+\newcommand{\capx}[2]{\caption{\bi{#1}{#2}}}
+\newcounter{alg}
+\newenvironment{algo}[1]{\par\medskip\noindent\begin{minipage}{\linewidth}\hrule\smallskip
+\refstepcounter{alg}\small\textbf{Algorithm \thealg\quad #1}\par\smallskip\hrule\smallskip\footnotesize\raggedright}
+{\par\smallskip\hrule\end{minipage}\par\medskip}
+\newcommand{\lnx}[2]{\par\noindent\hspace*{#1em}#2}
+\newcommand{\kw}[1]{\textbf{#1}}
+\newcommand{\tit}{\bi{音高時系列における近似反復部分列の逐次階層クラスタリング}{Incremental Clustering of Repeated Pitch Sequences\\by Shared Approximate Prefixes}}
+\begin{document}
+\twocolumn[{\centering
+{\bi{\Large}{\LARGE}\bfseries\tit\par}
+\medskip{\large Takuya Shimizu\par}
+\smallskip Independent Researcher\par\medskip
+\begin{minipage}{.94\textwidth}\small
+\textbf{\bi{要旨}{Abstract}}\quad
+\bi{旋律の一部が異なる結末に続いたり、長い主題の断片が独立して現れたりすると、最長の反復だけから各音型の出現回数を読み取ることは難しい。本稿では、音を受け取るたびに直近の2音を調べ、既存の反復候補を伸ばして、長さごとの出現位置と平均音高列を木に記録する逐次接頭辞部分列クラスタリング（IPSC）を提案する。最大長を与えず、合成単旋律552本でVariable Markov Oracle（VMO）と比較した。共通部分と二つの展開の出現位置を同時に過不足なく復元した入力は144本中、IPSCで138本、VMOの標準出力で4本、接尾辞リンクを展開した場合で88本だった。一方、平均出力数は順に94.1、17.0、88.1組であり、短い音型には余分な位置も混入した。処理時間も課題である。別の長句実験では、旧版のクラスタ法による構築と抽出に平均311.9ミリ秒を要し、固定閾値VMOの5.0ミリ秒より大幅に遅かった。}
+{When a melody leads to several endings, or part of it occurs on its own, retaining only long repeats can obscure how often each figure occurs. We propose Incremental Prefix-Based Subsequence Clustering (IPSC). At every pitch arrival it examines the newest pair and extends active matches, storing occurrence positions and mean sequences at successive depths of a tree. We compared IPSC with two readouts of a Variable Markov Oracle (VMO) on 552 synthetic monophonic streams without specifying a maximum length. IPSC recovered the exact starts of a common opening and both continuations in 138 of 144 streams, versus 4 for native VMO and 88 after suffix-link expansion. The respective mean outputs were 94.1, 17.0 and 88.1 groups. Short figures frequently attracted extra positions. Computational cost is a substantial limitation. In a separate long-phrase benchmark, an earlier clustering implementation took 311.9 ms per stream for construction and extraction, versus 5.0 ms for fixed-threshold VMO.}
+\par\smallskip\textbf{\bi{キーワード}{Keywords}}\quad
+\bi{音楽情報処理、反復音型、逐次クラスタリング、接尾辞リンク}{music information retrieval, melodic repetition, incremental clustering, suffix links}
+\end{minipage}\par\vspace{6mm}}]
+\secx{はじめに}{Introduction}
+\subx{旋律の反復から楽曲の構造を読む}{What a recurrence tells an analyst}
+\bi{楽曲の二つの箇所に似た旋律が現れたとき、両者が何音目まで共通し、どこから違う旋律に進むかを調べると、作曲者が一つの素材をどのように展開したかを記述できる。例えば、前半が共通する二つの楽句が異なる音に着地する場合、共通する音型の出現頻度と、それぞれの結末の頻度は異なる。さらに、その音型の一部だけが曲の後半で繰り返されることもある。}
+{When two passages sound alike, an analyst can ask how far they proceed together and where their endings diverge. A recurring opening may lead to two different cadences. Counting each complete phrase separately then obscures how frequently the opening is used. A small figure drawn from the middle of the opening might also recur independently later in the piece. Its frequency can exceed that of either phrase or even that of their shared opening.}
+
+\bi{ソナタ形式の主題の再現を追うときには長い区間が、伴奏の周期や動機の再利用を調べるときには数音の区間が手掛かりになる。分析の前に有用な長さを一つに決めることは難しい。そこで、音高の小さな違いを許しながら、同じ演奏位置を複数の長さで調べられる形で記録する。拍節、和声、形式上の機能の判断は分析者に委ねる。}
+{Tracing the return of a theme in a sonata may require a long span. Locating a recurring accompaniment figure may require only a few notes. A useful length is often unclear until the analyst has seen the occurrences. We therefore retain several lengths at the same position and allow small pitch changes. Deciding whether a passage is a theme, a cadence or an accompaniment remains a separate musical judgement.}
+
+\subx{音の位置と音型の違い}{Notes, positions and occurrences}
+\bi{図\ref{score}は説明用の単旋律である。最初の音を1番目とし、音が鳴る順に番号を振る。第1音と第11音からは「ド・ミ・ソ・上のド」が、第6音と第16音からは「ド・ミ・ソ・上のソ」が始まる。それぞれ2回、共通の「ド・ミ・ソ」は合計4回現れる。}
+{Figure~\ref{score} numbers notes from one in order of onset. The four-note phrase C4--E4--G4--C5 begins at positions 1 and 11. A second phrase, C4--E4--G4--G5, begins at 6 and 16. Each occurs twice. Together they account for four occurrences of the same three-note opening.}
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=0.64cm,y=0.102cm,font=\scriptsize]
+\foreach \row/\off in {0/0,1/10}{
+\begin{scope}[yshift=-\row*3.05cm]
+\foreach \y in {0,2,4,6,8}{\draw (0.1,\y)--(12.05,\y);}
+\foreach \x/\y/\m in {1/-2/60,2/0/64,3/2/67,4/5/72,5/-5/55,6/-2/60,7/0/64,8/2/67,9/9/79,10/-5/55}{
+\ifnum\y<0 \draw (\x-.34,-2)--(\x+.34,-2);\fi
+\ifnum\y<-3 \draw (\x-.34,-4)--(\x+.34,-4);\fi
+\fill[shift={(\x,\y)},rotate=17] (0,0) ellipse (2.55pt and 1.65pt);
+\ifnum\y>4 \draw (\x-.13,\y)--(\x-.13,\y-5);\else\draw (\x+.13,\y)--(\x+.13,\y+5);\fi
+\node at (\x,13){\the\numexpr\x+\off\relax};
+\node at (\x,-9){\m};}
+\foreach \x in {2,7}{\draw[thick] (\x-.35,-12)--(\x+1.35,-12);}
+\end{scope}}
+\foreach \x/\y/\m in {11/0/64,12/2/67}{
+\begin{scope}[yshift=-3.05cm]
+\fill[shift={(\x,\y)},rotate=17] (0,0) ellipse (2.55pt and 1.65pt);
+\draw (\x+.13,\y)--(\x+.13,\y+5);
+\node at (\x,13){\the\numexpr\x+10\relax};\node at (\x,-9){\m};
+\end{scope}}
+\draw[thick,yshift=-3.05cm] (10.65,-12)--(12.35,-12);
+\end{tikzpicture}
+\capx{説明用の22音（ト音記号の音域）。上段の数字は音の位置、下段はMIDI音高。下線は「ミ・ソ」。55は区切りに置いた低いソである。}{An illustrative treble staff. Numbers above give positions and those below give MIDI pitches. Underlines mark E4--G4. Pitch 55 separates the phrases.}\label{score}
+\end{figure}
+\bi{ここで「ミ・ソ」の位置を調べる。共通部分の開始位置に1を足せば、2、7、12、17番目の4か所が分かる。しかし21番目の「ミ・ソ」の直前は低いソで、そこには「ド・ミ・ソ」がない。この5回目を数えるには、長い音型の先頭以外から始まる反復も調べる必要がある。}
+{Adding one to the opening positions gives four starts of E4--G4, namely 2, 7, 12 and 17. The fifth starts at 21. It follows G3, so there is no C4--E4--G4 there. An index restricted to occurrences of the opening cannot supply this last position. The analyst needs a second search beginning inside the phrase.}
+
+\subx{研究目的と貢献}{Objective and contributions}
+\bi{筆者は、入力中のどの音からも新しい反復が始まり得るという考えから、各開始位置での照合を並行して進める方法を設計した。本稿では、共通の先頭部分（接頭辞）から伸びる木を構築する手順を示す。次に、別の表現であるVMOから複数の長さを取り出す方法を実装し、同じ位置集合を検索できるかを比較する。音楽認知は研究の動機の一つだが、実験で測るのは記録された位置の復元である。}
+{We designed IPSC around the possibility that a new recurrence begins at any note, even during a longer match. We specify how to grow a tree of shared beginnings (prefixes), implement a multi-length readout of a different representation, the VMO, and compare which sets of positions are retrievable. Musical listening motivates the questions. The measurements concern positions in an index and require no assumptions about how listeners encode music.}
+
+
+\secx{関連研究}{Related work}
+\subx{反復と包含関係}{Repetition and containment}
+\bi{記号列の探索では、接尾辞木が文字列の各位置から始まる接尾辞を共通の接頭辞でまとめる。Factor Oracleは前方遷移を使って入力の連続部分列を受理する有限オートマトンであり、入力にない列も受理し得る\cite{fo}。記号をそのまま照合すると半音の違いでも別記号になる。音楽で近似を許すには、どの段階で何を比較するかが問題となる。}
+{A suffix tree indexes suffixes beginning at different positions by their common prefixes. A factor oracle accepts every contiguous substring of its input through forward transitions and can accept other strings as well \cite{fo}. With literal pitch symbols a semitone change changes the symbol. Approximate matching therefore requires a choice of where and over what span to compare pitches.}
+
+\bi{Lartillotは、より長い反復に含まれ、延長しても出現回数が減らない音型の冗長性を閉パターンの観点から論じた\cite{lar}。図\ref{score}の「ミ・ソ」は左に「ド」を加えると1回分が失われる。短い音型に固有の出現があるという論点は先行研究と共通する。本稿は、近似を許して逐次的に割り当てた場合に、必要な複数の位置集合がどの程度そろうかを問う。}
+{Lartillot studied redundancy among musical patterns using closure \cite{lar}. A pattern that extends without losing occurrences carries different information from one with an independent occurrence. In Fig.~\ref{score}, extending E4--G4 to the left with C4 loses one occurrence. This motivation predates IPSC. Our question is how often several required sets of positions remain available together under approximate sequential assignments.}
+
+\subx{数値時系列のモチーフ探索}{Motifs in numerical sequences}
+\bi{Matrix Profileは指定した長さで各窓と最近傍の距離や位置を記録する\cite{mp}。逐次更新や複数の長さを扱う拡張があり、VALMODは指定範囲で長さの異なるモチーフを効率的に探索する\cite{val}。LoCoMotifは局所的な時間伸縮を許し、複数の出現区間をまとめて返す\cite{loco}。これらの課題では近傍対の発見や代表的な区間群の選択が重要となる。本稿では入力中に長さの上限を設定せず、長さの異なる複数の位置集合を最後に照会する。}
+{The matrix profile records nearest-neighbour information for windows at a given length \cite{mp}. Extensions support updates and multiple lengths. VALMOD searches a specified range of lengths efficiently \cite{val}. LoCoMotif finds sets of occurrences while accommodating local time warping \cite{loco}. Ranking similar pairs or selecting representative intervals answers a different question from retaining several levels of occurrence information. We build without a supplied upper length and query the final representation at several widths.}
+
+\bi{WangらのVariable Markov Oracle（VMO）は類似した特徴ベクトルを照合し、過去の一致を接尾辞リンクで参照する\cite{wang,ismir}。オンラインで構築でき、最大反復長を設定する必要がない。公開実装は内部のリンクも参照できるので、標準出力から省かれた部分列がなお取り出せるか検証できる。}
+{The Variable Markov Oracle (VMO) of Wang and colleagues compares feature vectors and links a state to an earlier suffix endpoint \cite{wang,ismir}. Its incremental construction requires no prescribed maximum repeat length. Access to links in the public implementation makes it possible to ask whether a group omitted from a compact output can still be recovered.}
+
+\secx{問題設定と研究課題}{Problem and research questions}
+\subx{時系列と近似一致}{Windows and similarity}
+\bi{時刻$t$までに受け取った音高列を$X=(x_1,\ldots,x_t)$とする。1要素は1音のMIDI音高であり、差1は半音を表す。開始位置$s$、長さ$w$の連続区間を$X_{s,w}=(x_s,\ldots,x_{s+w-1})$と書く。音価や休符は入力しない。等長の2列$u,v$に対して}
+{Let $X=(x_1,\ldots,x_t)$ contain the pitches received through time $t$. One element is a MIDI pitch and one unit is a semitone. The contiguous window of width $w$ beginning at $s$ is $X_{s,w}=(x_s,\ldots,x_{s+w-1})$. Durations and rests are absent. For two equal-length sequences $u,v$ define}
+\begin{equation}
+d_w(u,v)=\sqrt{\frac{1}{w}\sum_{j=1}^{w}(u_j-v_j)^2}.
+\label{rms}\end{equation}
+\bi{を用い、$d_w\leq\varepsilon$なら照合を許す。長さによらず全音が1半音ずれた場合の距離は1となる。一方、1音だけが$\delta$半音ずれると距離は$|\delta|/\sqrt{w}$となる。}
+{IPSC accepts comparisons with $d_w\leq\varepsilon$. A uniform one-semitone change has distance one at every width. A single change of $\delta$ semitones contributes a distance of $|\delta|/\sqrt{w}$ when all other positions coincide.}
+
+\subx{検索の単位}{Unit of retrieval}
+\bi{各グループを$(w,S)$と表す。$S$は開始位置の集合で、頻度は$|S|$である。分岐とは、長さ$w$の共通部分の出現を、次の1音を含めたときに複数の組に分けられることを指す。内部音型は別の開始位置を持つため、共通部分を伸ばした子とは区別する。}
+{A group $(w,S)$ consists of a width and a set of starts. Its frequency is $|S|$. A branch separates occurrences of a common opening into different groups when one more note is considered. An interior figure begins at shifted positions and therefore belongs to a different path.}
+\begin{description}\setlength\itemsep{2pt}
+\item[RQ1] \bi{共通部分と二つの展開を同時に復元できるか。}{Can the opening and two continuations be recovered together?}
+\item[RQ2] \bi{長句と、その途中および外部に現れる短句を同時に復元できるか。}{Can a phrase and a figure occurring both inside and outside it be retrieved together?}
+\item[RQ3] \bi{末尾1音の変化に対する分類は、先行する共通部分の長さによってどう変わるか。}{Does the preceding context affect grouping after a terminal pitch change?}
+\item[RQ4] \bi{複数の長さで出現回数と位置を同時に復元できるか。}{Can counts and positions be recovered simultaneously at several depths?}
+\end{description}
+
+\secx{提案手法 IPSC}{Proposed method: IPSC}
+\subx{論理的な木と延長タスク}{Logical tree and pending work}
+\bi{本稿では提案手法をIncremental Prefix-Based Subsequence Clustering（IPSC）と呼ぶ。根の直下に2音のクラスタを置く。各ノード$C$は識別子、長さ$w_C$、開始位置集合$S_C$、平均代表列$\mu_C$、子への参照を持つ。子は親の開始位置を保ったまま1音伸びる。各成分の平均は}
+{We call the method Incremental Prefix-Based Subsequence Clustering (IPSC). A conceptual root contains the two-note clusters. A node $C$ holds an identifier, a width $w_C$, a set $S_C$ of starts, a representative $\mu_C$ and references to its children. A child extends its parent's windows by one note at the same starts. Each representative coordinate is}
+\begin{equation}
+ \mu_C[j]=\frac{1}{|S_C|}\sum_{s\in S_C}x_{s+j-1},\quad 1\le j\le w_C .
+\label{mean}\end{equation}
+\bi{である。例えば2回の出現の末尾が67と68なら、代表列の末尾は67.5となる。これは照合のための数値であり、実際に演奏された音を選ぶわけではない。}
+{Two endings at 67 and 68 give a representative ending at 67.5. This value summarizes aligned observations and need not be a played pitch.}
+
+\bi{木は過去の分類を保持する。これとは別に、直前の入力で反復が成立し、次に延長を試すノードをタスク列$Q$で管理する。実装では根からの識別子列、現在の長さ、距離の再利用に必要な情報を記録する。次の音を受け取ると、古い$Q$を取り出して空の列を用意し、延長に成功したものだけを次回用に登録する。}
+{The tree preserves past classifications. A separate queue $Q$ identifies matches ending at the latest input that can be extended on the next arrival. Tasks store a path of identifiers, the width and cached distance information. Each update drains the old queue into a fresh one. A newly queued match is never extended twice on the same arrival.}
+
+\begin{algo}{\bi{1音の受理}{Receive one pitch}}
+\lnx{0}{\kw{Receive}$(x)$ \quad \bi{初期状態}{initially} $X=Q=\varnothing$}
+\lnx{1}{$X\gets X\mathbin\Vert x$;\quad $t\gets |X|$}
+\lnx{1}{$P\gets Q$;\quad $Q\gets [\,]$}
+\lnx{1}{\kw{for} task $q$ \kw{in} $P$ \kw{do}}
+\lnx{2}{$C\gets\mathrm{resolve}(q.\mathrm{path})$}
+\lnx{2}{\kw{if} $C$ missing \kw{then continue}}
+\lnx{2}{$w\gets w_C+1$;\quad $s\gets t-w+1$}
+\lnx{2}{$B\gets\{b\in S_C:b\ne s,\ b+w-1\le t\}$}
+\lnx{2}{\kw{if} $s<1$ or $B=\varnothing$ \kw{then continue}}
+\lnx{2}{\kw{if} $C$ has no child \kw{then} First$(C,B,s,w)$}
+\lnx{2}{\kw{else} Assign$(C,s,w)$}
+\lnx{1}{\kw{if} $t\ge2$ \kw{then} Assign$(\mathrm{root},t-1,2)$}
+\end{algo}
+
+\subx{所属の決定と初回の延長}{Assignment and first extension}
+\bi{親に子がある場合は、同じ親の子の中で代表列までの距離が最小のものを選び、同距離なら識別子が小さい方を選ぶ。直近2音の照合にも同じ手順を使う。許容外なら単独のノードを作り、次回の延長を予約しない。}
+{When children exist, we select the nearest representative among those siblings, breaking ties by smaller identifier. The root uses the same rule for the newest pair. A window outside tolerance starts a singleton, which receives no extension task.}
+
+\begin{algo}{\bi{既存の子への割り当て}{Assignment to siblings}}
+\lnx{0}{\kw{Assign}$(C,s,w)$}
+\lnx{1}{$D\gets\mathrm{children}(C)$}
+\lnx{1}{\kw{if} $D\ne\varnothing$ \kw{then}}
+\lnx{2}{$a_H\gets d_w(X_{s,w},\mu_H)$ for $H\in D$}
+\lnx{2}{$H\gets\arg\min_{H\in D}(a_H,\mathrm{id}_H)$}
+\lnx{2}{\kw{if} $a_H\le\varepsilon$ \kw{then}}
+\lnx{3}{Record$(H,\{s\},s)$;\quad\kw{return}}
+\lnx{1}{NewChild$(C,w,\{s\})$}
+\end{algo}
+
+\bi{親を初めて伸ばすときには、まだ比較する子の平均がない。そこで、過去の各位置から1音伸ばした区間と今回の区間を直接照合する。許容内の位置を一つの子にまとめ、外れた過去位置にはそれぞれ子を作る。}
+{For a first extension no child mean exists. We compare the latest window directly with each available earlier continuation. Those within tolerance join it. Each rejected earlier start receives its own child.}
+\begin{algo}{\bi{初めての分岐}{First extension}}
+\lnx{0}{\kw{First}$(C,B,s,w)$}
+\lnx{1}{$A\gets\{b\in B:d_w(X_{b,w},X_{s,w})\le\varepsilon\}$}
+\lnx{1}{$H\gets\mathrm{NewChild}(C,w,\varnothing)$}
+\lnx{1}{Record$(H,A\cup\{s\},s)$}
+\lnx{1}{\kw{for} $b\in B\setminus A$ \kw{do} NewChild$(C,w,\{b\})$}
+\end{algo}
+\begin{algo}{\bi{平均の更新と次回の予約}{Mean update and scheduling}}
+\lnx{0}{\kw{Record}$(H,A,s)$}
+\lnx{1}{$S_H\gets S_H\cup A$}
+\lnx{1}{\kw{for} $j=1,\ldots,w_H$ \kw{do}}
+\lnx{2}{$\mu_H[j]\gets\sum_{b\in S_H}x_{b+j-1}/|S_H|$}
+\lnx{1}{\kw{if} $s\in S_H$ and $|S_H|\ge 2$ \kw{then}}
+\lnx{2}{append task for $H$ to $Q$}
+\end{algo}
+\bi{NewChildは新しい識別子を付与し、指定した位置集合と対応する平均を記録する。空集合の平均のみRecordまで未定義とする。疑似コードでは結果に影響しないキャッシュ操作を省いた。}
+{NewChild allocates the next identifier, initializes the starts and computes their mean when nonempty. An empty node is populated immediately by Record. The pseudocode omits cache operations that preserve these results.}
+
+
+\subx{同じ音列を順に処理する例}{A trace through the score}
+\bi{図\ref{growth}に図\ref{score}の一部の枝を示す。第7音が届くと第6音からの「ド・ミ」が第1音からの2音と一致する。第8音で両者を3音まで伸ばし、同時に第7音から始まる「ミ・ソ」も照合する。第9音では4音目が72と79で異なり、距離は$7/\sqrt{4}=3.5$となる。許容値2を超えるため、共通の3音の下に異なる子ができる。第14音と第19音で各子に2回目の出現が加わる。}
+{In Fig.~\ref{growth}, note 7 completes a second C4--E4 pair beginning at 6. Note 8 extends the pair to three notes while also matching E4--G4 at 7. At note 9 the fourth pitches are 72 and 79. Their four-note distance is $7/\sqrt{4}=3.5$, above the tolerance of 2. The common opening acquires two children. Notes 14 and 19 supply a second occurrence to each child.}
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,
+ c/.style={draw,inner sep=3pt,align=center},every path/.style={line width=.45pt}]
+\node at (1.7,0) {(a) $t=7$};
+\node at (5.8,0) {(b) $t=8$};
+\node[c] at (1.7,-.6){60 64 $\{1,6\}$};
+\node[c](q) at (5.8,-.6){60 64 $\{1,6\}$};
+\node[c](r) at (5.8,-1.42){60 64 67 $\{1,6\}$};
+\draw[->](q)--(r);
+\draw[dashed](0,-1.96)--(7.7,-1.96);
+\node at (3.85,-2.29){(c) $t=9$};
+\node[c](d) at (3.85,-2.92){60 64 67 $\{1,6\}$};
+\node[c](a) at (1.9,-3.88){60 64 67 72 $\{1\}$};
+\node[c](b) at (5.8,-3.88){60 64 67 79 $\{6\}$};
+\draw[->](d)--(a);\draw[->](d)--(b);
+\draw[dashed](0,-4.4)--(7.7,-4.4);
+\node at (3.85,-4.76){(d) $t=22$};
+\node[c](h) at (3.85,-5.37){\bi{根}{Root}};
+\node[c](u) at (1.9,-6.32){60 64\\$\{1,6,11,16\}$};
+\node[c](v) at (5.8,-6.32){64 67\\$\{2,7,12,17,21\}$};
+\node[c](w) at (1.9,-7.56){60 64 67\\$\{1,6,11,16\}$};
+\node[c](a) at (1.9,-8.88){60 64 67 72\\$\{1,11\}$};
+\node[c](b) at (5.8,-8.88){60 64 67 79\\$\{6,16\}$};
+\draw[->](h)--(u);\draw[->](h)--(v);\draw[->](u)--(w);
+\draw[->](w)--(a);\draw[->](w)--(b);
+\end{tikzpicture}
+\capx{同じ入力の四時点。枠内に平均音高列と開始位置集合を示す。矢印は親子関係を表す。説明に関係する枝だけを描いた。}{Four snapshots. Nodes show means followed by sets of starts. Arrows denote parenthood. Only relevant branches are shown.}\label{growth}
+\end{figure}
+\bi{第22音で第21音からの2音が、根の直下の別のクラスタに加わる。この位置は左側の枝のどのノードにも含まれない。}
+{At note 22 the pair beginning at 21 joins a different root-level group. No node on the left path contains that start.}
+
+\subx{読み出しと計算の負担}{Readout and computational cost}
+\bi{実装は連続する階層の記録を共有し、長さ別の位置集合を必要時に参照する。平均列の先頭を共有できるのは値が一致する範囲に限る。親の一部だけが子に進むと平均は変わり得る。実験では次の条件を満たす全グループを出力する。}
+{The implementation can share storage along unbranched paths and expose logical groups at each width. A prefix of a mean can be reused only where it agrees. A subset of the parent's members can have a different mean. We export the following groups.}
+\begin{algo}{\bi{全階層の読み出し}{Read all levels}}
+\lnx{0}{$G\gets\varnothing$}
+\lnx{0}{\kw{for} each logical node $C$ below the root \kw{do}}
+\lnx{1}{$w\gets w_C$;\quad $S\gets\mathrm{unique}(S_C)$}
+\lnx{1}{\kw{if} $w\ge2$ and $\max S-\min S\ge w$ \kw{then}}
+\lnx{2}{$G\gets G\cup\{(w,S)\}$}
+\lnx{0}{\kw{return} $G$}
+\end{algo}
+\bi{少なくとも一対が重ならなければ、同じ組の他の位置同士には重なりを許す。毎回すべての階層を展開する必要はないが、長い反復中には開始位置の異なるタスクが並行して残る。長さ$w$で子が$b$個なら距離の直接計算に$O(bw)$、出現$m$件の平均を最初から計算すると$O(mw)$を要する。キャッシュは実際の負担を減らし得るが、全位置の書き出しには少なくとも$\sum_{(w,S)\in G}|S|$個の位置を扱う必要がある。}
+{At least one disjoint pair is required. Other members may overlap. During a long match, tasks for many starts can coexist. Comparing a width-$w$ window directly with $b$ children costs $O(bw)$, and rebuilding a mean from $m$ occurrences costs $O(mw)$. Caching can reduce this work. Even with shared storage, explicit output entails writing $\sum_{(w,S)\in G}|S|$ positions.}
+
+\bi{子への所属は親への所属を前提とする。ただし全メンバー間の直接距離が許容内とは限らない。例えば長さ2の3列$(60,60),(62,62),(59,59)$を順に入れると、先の2列の平均は$(61,61)$で、3列目も距離2で受理される。2列目と3列目の距離は3である。}
+{A child membership implies earlier parent membership. It does not guarantee pairwise similarity. Consider three two-note windows $(60,60),(62,62),(59,59)$ assigned in that order without competing groups. The first two average to $(61,61)$, so the third is accepted at distance two even though it is three semitones from the second.}
+
+\secx{比較対象と読み出し方法}{Comparison with VMO}
+\subx{同じ音列の異なる記録方法}{A second representation of the same input}
+\bi{VMOも音が届くたびに過去の一致を更新できるため、最大長を与えないという条件を共有できる。本実験では公開版0.30.5\cite{pkg}に1次元の音高を渡す。状態$i$は第$i$音までを読んだ時点を表す。$\mathrm{trn}[i]$は遷移先の一覧、$\mathrm{sfx}[i]$は類似した末尾の過去の終点、$\mathrm{rsfx}[j]$は$j$を指す状態の一覧、$\mathrm{lrs}[i]$は記録された反復接尾辞長である。}
+{VMO can update matches as notes arrive without an upper length. We use version 0.30.5 \cite{pkg} with scalar pitch features. State $i$ represents the stream through pitch $i$. The array $\mathrm{trn}[i]$ lists forward destinations. The suffix link $\mathrm{sfx}[i]$ points to a previous endpoint, $\mathrm{rsfx}[j]$ lists links arriving at $j$, and $\mathrm{lrs}[i]$ records the repeated suffix length.}
+
+\bi{新しい状態を直前の状態に接続し、直前の接尾辞リンク先から候補遷移を調べる。音高差が2.5未満の候補があれば最小差の遷移を選ぶ。なければ前方遷移を追加し、さらに短い接尾辞を試す。公開実装は共通接尾辞長を計算し、逆リンクを使ってより長い一致の有無を確認する。}
+{The incremental routine connects the previous state to the new one, then examines transitions from the previous state's suffix target. It chooses the closest destination at the first state with a pitch difference below 2.5. If none qualifies, it adds a forward transition and tries a shorter suffix. The package computes a common suffix length and checks reverse links for a possible longer match.}
+
+\begin{algo}{\bi{VMOの状態追加（概要）}{VMO incremental update (outline)}}
+\lnx{0}{Add state $i$ and transition $(i-1)\to i$}
+\lnx{0}{$p\gets i-1$;\quad $k\gets\mathrm{sfx}[p]$;\quad $j\gets0$}
+\lnx{0}{\kw{while} $k\ne\mathrm{null}$ \kw{do}}
+\lnx{1}{$A\gets\{a\in\mathrm{trn}[k]:|x_a-x_i|<2.5\}$}
+\lnx{1}{\kw{if} $A\ne\varnothing$ \kw{then}}
+\lnx{2}{$j\gets\arg\min_{a\in A}|x_a-x_i|$;\quad\kw{break}}
+\lnx{1}{add $k\to i$;\quad $p\gets k$;\quad $k\gets\mathrm{sfx}[k]$}
+\lnx{0}{$\mathrm{sfx}[i]\gets j$;\quad $\mathrm{lrs}[i]\gets0$}
+\lnx{0}{\kw{if} $j>0$ \kw{then}}
+\lnx{1}{$\mathrm{lrs}[i]\gets 1+\mathrm{CommonSuffix}(p,j-1)$}
+\lnx{0}{Update latent symbol and apply reverse-link refinement}
+\lnx{0}{append $i$ to $\mathrm{rsfx}[\mathrm{sfx}[i]]$}
+\end{algo}
+\bi{状態0は根で、その接尾辞リンクは空である。CommonSuffixと逆リンクによる補正は原著者の実装に従う。例えば第9音の79は状態3の遷移先の72と合わない。そこで状態3から9への遷移を作り、より短い文脈へ戻る。「同じ先頭から何音まで伸びたか」を得るには、こうした終点側の情報を読み直す必要がある。}
+{State zero is the root with a null suffix link. CommonSuffix and reverse-link refinement are the upstream routines. At note 9, pitch 79 fails to match 72 on the transition out of state 3. The algorithm adds a transition from 3 to 9 and falls back to a shorter context. To query a shared opening, we must interpret records indexed by endpoints.}
+\begin{table}[!ht]\centering\small
+\capx{図\ref{score}のVMOの一部。右端はその状態で終わる2音の開始位置。}{Selected VMO states for Fig.~\ref{score}. The last column gives the start of the pair ending at $i$.}\label{links}
+\begin{tabular}{rrrrr}\toprule
+$i$&$x_i$&$\mathrm{sfx}[i]$&$\mathrm{lrs}[i]$&$i-1$\\\midrule
+3&67&0&0&2\\8&67&3&3&7\\13&67&8&4&12\\18&67&8&8&17\\22&67&3&2&21\\\bottomrule
+\end{tabular}
+\end{table}
+\subx{標準版とリンク展開版}{Native and expanded readouts}
+\bi{標準版（N）は\texttt{find\_repeated\_patterns}を下限1で呼ぶ。状態を末尾から走査して一致する終点をまとめた結果を、長さと開始位置に変換する。リンク展開版（L）は本研究で追加した。各リンクが支えるすべての長さで二つの位置を結び、長さごとに連結成分を作る。}
+{Native VMO (N) calls \texttt{find\_repeated\_patterns} with the strict lower bound 1. It scans states backwards and groups endpoints. We convert each result to a width and starts. We also implement link expansion (L). For every width supported by a link, it connects two starts and collects connected components separately at each width.}
+\bi{標準版の後方走査では、すでに選んだ区間の内部に終点があるか、リンク先が既存の組に含まれるかを調べる。したがって長い一致に沿う短い一致が個別に出力されない場合がある。}
+{The native backward scan checks whether an endpoint lies inside an already selected occurrence and whether its suffix target belongs to an existing group. It can thus omit shorter repeats that follow a longer match. A compact report may be useful when the analyst is looking for representative passages.}
+\begin{algo}{\bi{標準抽出結果の変換}{Converting native groups}}
+\lnx{0}{$G\gets\varnothing$}
+\lnx{0}{$R\gets$ \texttt{find\_repeated\_patterns}$(V,1)$}
+\lnx{0}{\kw{for} $(E,w)$ \kw{in} $R$ \kw{do}}
+\lnx{1}{$S\gets\{e-w+1:e\in E\}$}
+\lnx{1}{\kw{if} $w\ge2$ and $\max S-\min S\ge w$ \kw{then}}
+\lnx{2}{$G\gets G\cup\{(w,S)\}$}
+\lnx{0}{\kw{return} $G$}
+\end{algo}
+\bi{例えば、図\ref{score}の1～10音目は11～20音目と同一であり、標準版はこの長さ10の組を返す。この結果を見れば、分析者は両区間の内部に共通する2音が複数あると推測できる。実験では、この推測をせずに読み出した結果と、実際にリンクを展開した結果を分けて評価する。}
+{For example, notes 1 through 10 in Fig.~\ref{score} recur at 11 through 20. Native VMO returns this ten-note group. A reader can infer that the two passages also contain matching pairs. We evaluate the native list separately from a readout that explicitly constructs the shorter groups.}
+\begin{algo}{\bi{接尾辞リンクの展開（本稿の追加処理）}{Suffix expansion introduced here}}
+\lnx{0}{Create empty disjoint sets $D_w$ on demand}
+\lnx{0}{\kw{for} $i=1,\ldots,n$ \kw{do}}
+\lnx{1}{$j\gets\mathrm{sfx}[i]$}
+\lnx{1}{\kw{for} $w=2,\ldots,\min(j,\mathrm{lrs}[i])$ \kw{do}}
+\lnx{2}{Union$(D_w,i-w+1,j-w+1)$}
+\lnx{0}{\kw{return} components $(w,S)$ passing Algorithm 5}
+\end{algo}
+\bi{表\ref{links}の2音で見ると、7と2、12と7、17と7、21と2が結ばれる。よって5か所をまとめて復元できる。3音にすると最後のリンクは使えない。標準版がこの例で返す2音の組は位置2、7、21である。Lは同じVMOの違う読み出しであり、間接的に結ばれた窓同士が必ず近いとは限らない。}
+{At width two, Table~\ref{links} connects 7 to 2, 12 to 7, 17 to 7 and 21 to 2. This recovers all five starts. The last link drops out at width three. The native pair group in this example contains only 2, 7 and 21. Expansion changes the readout of the same oracle. Indirectly connected windows need not be close to each other.}
+
+
+\secx{実験方法}{Experimental design}
+\subx{入力と正解の分離}{Separating discovery from scoring}
+\bi{図\ref{protocol}に手順を示す。生成時に記録した開始位置は採点にのみ用いる。IPSCに1音ずつ入力し、VMOには同じ順序で状態を追加する。どちらも入力終了後の全出力を評価する。正解位置から探索を開始する処理、上位候補の選択、境界の修正は行わない。}
+{Figure~\ref{protocol} separates detection from scoring. The generator records positions for later evaluation. IPSC receives pitches singly and VMO constructs states in the same order. We score all exported groups after the last pitch. We do not initiate searches at labelled positions, select a top list or adjust boundaries.}
+\begin{figure}[!ht]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,b/.style={draw,align=center,inner sep=4pt}]
+\node[b](a) at (3.8,0){\bi{音列の生成}{Generator}};
+\node[b](x) at (2.5,-1){\bi{音高列のみ}{Pitches only}};
+\node[b](y) at (6.45,-1){\bi{正解位置}{Labels}};
+\node[b](c) at (.8,-2){IPSC};
+\node[b](v) at (4,-2){VMO};
+\node[b](n) at (3,-3){N};
+\node[b](l) at (5,-3){L};
+\node[b](g) at (2.8,-4){\bi{長さと開始位置の集合}{Widths and start sets}};
+\node[b](s) at (2.8,-5){\bi{照合・採点}{Scoring}};
+\foreach \i/\j in {a/x,a/y,x/c,x/v,v/n,v/l,n/g,l/g,g/s}\draw[->](\i)--(\j);
+\draw[->](c)--(c|-n)--(g);
+\draw[->,dashed](y)|-(s);
+\end{tikzpicture}
+\capx{実験の流れ。破線は採点専用の情報。}{Experimental protocol. The dashed line carries labels only to scoring.}\label{protocol}
+\end{figure}
+
+\bi{各設定でシード0～23を使う。原型と背景には45～82の整数を一様独立に用いる。コピーを並べ替え、各コピーの前と最後に10音ずつ背景を置く。RQ1、2、4では同じ配置で原型どおりの版と、5音ごとに半音上げる版を対にする。後者では並べ替え前のコピー番号$i$とコピー内位置$j$を0から数え、$j\bmod 5=i\bmod 5$で1を足す。短いコピーでは変化が生じない場合もある。}
+{We use seeds 0--23 per setting. Templates and backgrounds use independent uniform integers from 45 through 82. We shuffle copies and add ten background notes before each and after the last. For RQ1, RQ2 and RQ4 each layout has an unchanged and a perturbed version. For zero-based copy index $i$ before shuffling and zero-based local offset $j$, add one semitone when $j\bmod 5=i\bmod 5$. Some short copies remain unchanged.}
+
+\bi{図\ref{examples}に各課題の配置例を示す。IPSCでは固定音域32～96に対して閾値比$2/64$、すなわち式(\ref{rms})で2半音とした。VMOの閾値2.5未満は整数音高差2までを許す。両条件で距離を測る対象は異なる。探索に上限長を渡さず、各方式で重複した同一の$(w,S)$を除き、Algorithm 5の条件を適用した。}
+{Figure~\ref{examples} illustrates the four layouts. IPSC uses ratio $2/64$ over the fixed range 32--96, equivalent to two semitones in Eq.~(\ref{rms}). The strict VMO threshold of 2.5 allows integer differences up to two at a transition. These thresholds act on different quantities. No method receives an upper length. We deduplicate identical $(w,S)$ groups and apply the disjoint-pair rule to all outputs.}
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[x=.155cm,y=.65cm,font=\small]
+\foreach \y/\label in {0/RQ1,-2.5/RQ2,-5/RQ3,-7.5/RQ4}{
+\node[anchor=east] at (-2,\y){\bfseries\label};
+\draw[->] (0,\y)--(99,\y);}
+\foreach \x/\a in {2/48,24/78,46/78,68/48}{
+\draw[fill=white] (\x,-.42) rectangle ++(14,.84);
+\node at (\x+7,0){$P$};
+\draw[fill=black!15](\x+14,-.42) rectangle ++(5,.84);
+\node at (\x+16.5,0){\a};}
+\foreach \x in {2,61}{
+\draw[fill=white] (\x,-2.92) rectangle ++(24,.84);
+\draw[fill=black!20] (\x+7,-2.92) rectangle ++(6,.84);
+\node at (\x+10,-2.5){$F$};
+\node at (\x+18.6,-2.5){$P$};}
+\draw[fill=black!20] (39,-2.92) rectangle ++(6,.84);
+\node at (42,-2.5){$F$};
+\foreach \x/\a in {2/60,51/64}{
+\draw[fill=white] (\x,-5.42) rectangle ++(28,.84);
+\node at (\x+14,-5){$P$};
+\draw[fill=black!15] (\x+28,-5.42) rectangle ++(5,.84);
+\node at (\x+30.5,-5){\a};}
+\foreach \x in {2,24,38,52,75}{
+\draw[fill=black!25](\x,-7.92) rectangle ++(6,.84);
+\node at (\x+3,-7.5){3};}
+\foreach \x in {2,38,75}{
+\draw[fill=white] (\x+6,-7.92) rectangle ++(6,.84);
+\node at (\x+9,-7.5){6};}
+\foreach \x in {2,75}{
+\draw[fill=white] (\x+12,-7.92) rectangle ++(9,.84);
+\node at (\x+16.5,-7.5){12};}
+\end{tikzpicture}
+\capx{埋め込みの模式図。横軸は音の順序、枠の間は背景であり、幅は実寸ではない。各行の$P$はその課題の原型または共通部分を表す。RQ1とRQ3の末尾の数字は音高。RQ2の$F$は原型内の短句とその独立出現。RQ4の数字は同じ開始位置からの累計音数であり、3音までが5回、6音までが3回、12音までが2回現れる。実験ではコピーの順を並べ替える。}
+{Schematic placements in time order. Gaps indicate background and widths are illustrative. $P$ denotes the template or common opening within each row. End labels in RQ1 and RQ3 are pitches. In RQ2 the interior figure $F$ also occurs alone. RQ4 labels indicate cumulative widths from each start. Five copies reach three notes, three reach six and two reach twelve. The experiment shuffles copy order.}\label{examples}
+\end{figure*}
+\subx{反復の配置}{Planted structures}
+\bi{\textbf{RQ1　分岐。}長さ3、8、16の共通列に、音高48または78を1音加え、それぞれを2回ずつ配置する。共通部分4か所と、低い音に進む2か所、高い音に進む2か所を求める。末尾の差は30半音であり、微妙な結末の違いを測る設定ではない。}
+{\textbf{RQ1. Branches.} Append pitch 48 or 78 to an opening of length 3, 8 or 16. Plant two copies of each ending. Request all four opening starts and both pairs at the next width. The endings differ by 30 semitones, making the split deliberately clear.}
+
+\bi{\textbf{RQ2　途中開始。}24音の原型を2回置く。その第8音から長さ2、4、8のいずれかを切り出して別の位置に1回置く。短句3か所と長句2か所を同時に求める。単独の短句が最初に現れることもある。}
+{\textbf{RQ2. Interior starts.} Plant a 24-note phrase twice. Starting at its eighth note, copy 2, 4 or 8 notes into a separate location. Request all three short occurrences and both long ones. The independent copy can occur first.}
+
+\bi{\textbf{RQ3　変奏。}長さ2、3、4、8、16の2列で末尾だけを60と64にする。同じ組になるかを測る。さらに16音条件の24本を再利用し、同じ終点から各長さだけ遡って、背景を固定した比較を行う。}
+{\textbf{RQ3. Variation.} Plant two windows of width 2, 3, 4, 8 or 16 differing only in the final pitch (60 versus 64). Record whether they group together. As a paired check, query suffixes of all five widths ending at the same two endpoints in the 24 streams of width 16.}
+
+\bi{\textbf{RQ4　頻度。}12音の原型2回と先頭6音1回に、先頭3音だけを0、2、5回追加する。求める3音、6音、12音の頻度はそれぞれ$(k,3,2)$、$k\in\{3,5,8\}$となる。}
+{\textbf{RQ4. Frequency.} Plant two full 12-note copies and one six-note prefix. Add zero, two or five copies of the three-note prefix. The requested counts at widths 3, 6 and 12 are $(k,3,2)$ for $k\in\{3,5,8\}$.}
+
+\bi{以上より、RQ1、2、4は各$3\times24\times2=144$本、RQ3は$5\times24=120$本で計552本である。}
+{This yields $3\times24\times2=144$ streams each for RQ1, RQ2 and RQ4, plus $5\times24=120$ for RQ3, or 552 in total.}
+
+\subx{位置集合の採点}{Scoring occurrence sets}
+\bi{正解集合を$T$、出力を$G$とする。各$(w,A)\in T$に対して、同じ長さの出力$(w,S)\in G$があり、すべての組で$A=S$なら厳密復元、$A\subseteq S$なら包含とする。図\ref{grading}に1組分の例を示す。分岐は親子に相当する位置がそろうかで測り、辺そのものの保存は要求しない。頻度が合っても位置が違えば厳密復元にならない。}
+{For every target $(w,A)$ in a query $T$, a group $(w,S)$ must exist at the same width in the output $G$. Exact recovery requires $A=S$ for every target. Coverage requires $A\subseteq S$ for every target. Figure~\ref{grading} shows one target. A branch requires the parent and both child sets, without requiring stored edges. Matching only the counts cannot satisfy exact recovery.}
+\begin{figure}[!ht]\centering
+\setlength{\tabcolsep}{4pt}\begin{tabular}{lcccccc}\toprule
+\bi{開始位置}{Start}&2&7&12&17&21&23\\\midrule
+\bi{正解}{Target}&$\bullet$&$\bullet$&$\bullet$&$\bullet$&$\bullet$&\\
+\bi{厳密復元}{Exact}&$\bullet$&$\bullet$&$\bullet$&$\bullet$&$\bullet$&\\
+\bi{包含のみ}{Coverage only}&$\bullet$&$\bullet$&$\bullet$&$\bullet$&$\bullet$&$\times$\\
+\bi{欠落}{Miss} &$\bullet$&$\bullet$&$\bullet$&$\bullet$&&\\\bottomrule
+\end{tabular}
+\capx{採点例。説明のため図\ref{score}の後にも音が続くとする。丸は正解位置、十字は余分な開始位置。}{Scoring example with hypothetical notes after Fig.~\ref{score}. Dots mark target starts and the cross an extra start.}\label{grading}
+\end{figure}
+\bi{他の組がいくつ出力されても得点は下がらない。このため出力組数も併記する。RQ3の同一組への分類には音楽的な正解を設定しない。}
+{Unrelated output groups incur no penalty. We therefore report output volume. For RQ3 grouping is a response, without a prescribed musical judgement.}
+
+\secx{結果}{Results}
+\subx{複数の位置集合の同時復元}{Joint recovery across widths}
+\begin{table*}[!t]\centering
+\capx{各144本のうち全組の位置を厳密に復元した本数、全組を包含した本数、平均出力組数。NはVMO標準版、Lは同じVMOのリンク展開版。}{Streams with all exact sets and all covered sets out of 144 per task, and mean groups per stream. N denotes native VMO, L the expanded readout of the same VMO.}\label{main}
+\begin{tabular*}{.97\textwidth}{@{\extracolsep{\fill}}lrrrrrrrrr@{}}\toprule
+&\multicolumn{3}{c}{\bi{厳密復元}{Exact}}&\multicolumn{3}{c}{\bi{包含}{Coverage}}&\multicolumn{3}{c}{\bi{平均出力組数}{Mean groups}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+\bi{課題}{Task}&IPSC&N&L&IPSC&N&L&IPSC&N&L\\\midrule
+RQ1 \bi{分岐}{Branch}&138&4&88&144&5&96&94.1&17.0&88.1\\
+RQ2 \bi{途中開始}{Interior}&112&16&72&140&20&96&291.1&17.0&281.1\\
+RQ4 \bi{頻度}{Frequency}&122&0&85&143&0&103&92.8&22.5&88.7\\\bottomrule
+\end{tabular*}
+\end{table*}
+\bi{表\ref{main}に全体の結果、表\ref{widths}に条件別の内訳を示す。RQ1ではIPSCが失敗した6本はすべて3音の共通部分を持つ入力であった。包含では144本すべてが成功した。VMOは読み出しを変更すると厳密復元が4本から88本に増え、平均出力組数も約5.2倍になった。}
+{Tables~\ref{main} and \ref{widths} give totals and condition-level counts. All six IPSC failures on RQ1 involved three-note openings. All 144 passed coverage. Changing the VMO readout raised exact recovery from 4 to 88 streams and increased the mean number of groups by a factor of about 5.2.}
+
+\begin{table}[!ht]\centering\small
+\capx{条件別の厳密復元（各48本）。$k$は順に共通長、短句長、3音の出現数。}{Exact retrieval out of 48 per row. $k$ denotes opening width, figure width or three-note count.}\label{widths}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{lrrrr}\toprule
+ & $k$ &IPSC& N& L\\\midrule
+RQ1&3&42&0&27\\&8&48&1&35\\&16&48&3&26\\\midrule
+RQ2&2&18&6&14\\&4&47&4&26\\&8&47&6&32\\\midrule
+RQ4&3&45&0&33\\&5&39&0&28\\&8&38&0&24\\\bottomrule
+\end{tabular}
+\end{table}
+\bi{RQ2の2音条件では、長句を採点から外して短句だけを調べると、正解3か所のすべてを同じ組に含んだ入力はIPSCで48本、Nで16本、Lで41本だった。過不足のない短句の組が得られたのは順に18、6、14本である。IPSCで長句も求めると包含は46本に減った。}
+{In the two-note condition of RQ2, considering only the short target, IPSC covered all three starts in 48 streams, N in 16 and L in 41. Exact short groups were available in 18, 6 and 14 streams respectively. Requiring the long pair as well reduced IPSC coverage to 46.}
+
+\bi{実例として半音変化あり、シード2では、18、45、64番目から始まる正解の2音はすべて$(73,71)$であった。IPSCの組には44番目の$(72,73)$も入った。直接距離は$\sqrt{5/2}\simeq1.58$であり、許容内にある。余分な出現は正解と1音重なる。したがって回数は3回から4回に増える。}
+{In seed 2 with perturbation the intended pairs starting at 18, 45 and 64 were all $(73,71)$. IPSC included $(72,73)$ at 44 as well. The direct distance $\sqrt{5/2}\simeq1.58$ is within tolerance. The extra occurrence overlaps a target by one note and changes the count from three to four.}
+
+\bi{RQ4ではIPSCで122本、Lで85本が3階層同時に一致した。Nでも3音だけなら6本で正しい位置を取得したが、全階層がそろった例はなかった。3課題を合わせ、変化なしと半音変化ありの各216本で厳密復元はIPSCが187、185本、Nが9、11本、Lが129、116本であった。}
+{In RQ4, IPSC recovered all three levels in 122 streams and L in 85. N recovered the three-note set alone in six cases but never all levels together. Pooling the three tasks, the unperturbed and perturbed conditions each contained 216 streams. Exact recoveries were 187 and 185 for IPSC, 9 and 11 for N, and 129 and 116 for L.}
+
+\begin{figure}[!ht]\centering
+\begin{tikzpicture}[x=.036cm,y=.48cm,font=\footnotesize]
+\foreach \a in {0,48,96,144}{
+\draw[densely dotted](\a,0)--(\a,10.7);
+\node[below] at (\a,0){\a};}
+\foreach \y/\z/\m in {10/138/IPSC,6.5/112/IPSC,3/122/IPSC}{
+\fill (0,\y-.3) rectangle (\z,\y+.3);
+\node[left] at (0,\y){\m};\node[right] at (\z,\y){\z};}
+\foreach \y/\z in {9/4,5.5/16,2/0}{
+\draw (0,\y-.3) rectangle (\z,\y+.3);
+\node[left] at (0,\y){N};\node[right] at (\z,\y){\z};}
+\foreach \y/\z in {8/88,4.5/72,1/85}{
+\draw[fill=black!30] (0,\y-.3) rectangle (\z,\y+.3);
+\node[left] at (0,\y){L};\node[right] at (\z,\y){\z};}
+\foreach \y/\n in {9/1,5.5/2,2/4}{\node[rotate=90] at (-39,\y){RQ\n};}
+\draw(0,10.7)--(0,0)--(144,0);
+\end{tikzpicture}
+\capx{同じ144本に対する厳密復元数。黒はIPSC、白はVMO標準版、灰色はリンク展開版。}{Exact recoveries per 144 streams. Black bars indicate IPSC, open bars native VMO and grey bars expanded links.}\label{bars}
+\end{figure}
+\subx{同じ入力で結果が異なった場合}{Disagreements on the same streams}
+\bi{図\ref{bars}の合計だけでは、片方の成功例がもう片方にすべて含まれるか分からない。そこで入力ごとの成否を突き合わせた（表\ref{pairs}）。とくにRQ4では、IPSCだけが成功した43本のほか、Lだけが成功した6本もある。Lで成功した入力のすべてにIPSCが成功したわけではない。}
+{The totals in Fig.~\ref{bars} do not reveal whether one method recovers every case recovered by the other. We paired outcomes by stream (Table~\ref{pairs}). On RQ4 there were 43 streams where IPSC alone succeeded, but also six where L alone succeeded. The successes of IPSC therefore do not subsume all those of L.}
+\begin{table}[!ht]\centering\small
+\capx{IPSCとLの厳密復元の内訳。各行の合計は144。}{Paired exact outcomes for IPSC and L. Each row sums to 144.}\label{pairs}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{lrrrr}\toprule
+&\bi{両方}{Both}&\bi{IPSCのみ}{IPSC only}&\bi{Lのみ}{L only}&\bi{両方失敗}{Neither}\\\midrule
+RQ1&88&50&0&6\\
+RQ2&69&43&3&29\\
+RQ4&79&43&6&16\\\bottomrule
+\end{tabular}
+\end{table}
+\subx{末尾だけが変化した場合}{A change in the last pitch}
+\bi{表\ref{var}では末尾が4半音違う2か所だけを一組として取り出せた本数を示す。IPSCでは4音を境に結果が変わった。16音の同じ2区間に対して終点を固定してもこの傾向が残った。VMOの結果には短い長さで少数の合流があり、2音の直接差だけで最終的な所属を予測することはできない。}
+{Table~\ref{var} counts groups containing exactly the two designated starts. IPSC changed its response at four notes, including when both endpoints remained fixed in the same 16-note pair. A few VMO groups at short widths also contained both starts. The terminal pitch difference alone cannot predict every final membership.}
+\begin{table}[!ht]\centering\small
+\capx{RQ3の同一組への分類（各24本）。右は16音条件の同じ入力を使った末尾の照会。16音の行は同一の試行。}{RQ3 grouping out of 24. Right: suffix queries on the same 16-note inputs. The last row repeats the identical trials.}\label{var}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{rrrrrrrr}\toprule
+&&\multicolumn{3}{c}{\bi{長さ別入力}{Separate inputs}}&\multicolumn{3}{c}{\bi{終点固定}{Fixed ends}}\\
+$w$&RMS&IPSC&N&L&IPSC&N&L\\\midrule
+2&2.83&0&1&1&0&0&0\\
+3&2.31&0&1&1&0&3&4\\
+4&2.00&24&0&0&24&1&1\\
+8&1.41&24&0&0&24&0&0\\
+16&1.00&24&0&0&24&0&0\\\bottomrule
+\end{tabular}
+\end{table}
+
+
+\subx{別実験で観測した処理時間}{Runtime in a separate benchmark}
+\bi{処理速度の面で提案手法は不利であった。表\ref{time}は公開済みの境界復元実験\cite{old}の数値である。現行の552本に対する計測値でも、最適化後の再計測値でもない。各入力に6～10音の短句と表中の長さの長句を各3回配置し、4音以上の組を出力した。}
+{Processing speed was a weakness of the proposed approach. Table~\ref{time} reports earlier boundary-retrieval experiments \cite{old}. These measurements predate subsequent optimizations and do not time the 552 streams in this study. Each earlier stream contained three copies each of a 6--10-note figure and a longer phrase of the indicated length. Export began at four notes.}
+
+\begin{table}[!ht]\centering\small
+\capx{過去の構築・抽出時間（ミリ秒／入力）。固定版と適応版はVMO標準抽出。リンク展開版の時間は未計測。}{Earlier construction and extraction time in ms per stream. Both VMO settings used native extraction. Expansion was not timed.}\label{time}
+\begin{tabular}{lrr}\toprule
+\bi{長句の音数}{Long phrase}&23--41&81--129\\
+\bi{入力数}{Streams}&36&12\\\midrule
+\bi{クラスタ法（旧版）}{Earlier clustering}&15.94&311.87\\
+VMO \bi{固定閾値}{fixed}&2.75&4.99\\
+VMO \bi{適応閾値}{adaptive}&21.27&40.04\\\bottomrule
+\end{tabular}
+\end{table}
+
+\bi{Julia 1.11.6とPython 3.12で初回実行を済ませ、各入力3回の中央値を入力間で平均した。入出力と採点は除外した。適応版では情報率に基づく閾値探索を含む。長句81～129音ではクラスタ法は固定版の約62倍、適応版の約7.8倍の時間を要した。候補から境界を選ぶ後処理は別計測で、それぞれ94.3、0.9、0.7ミリ秒だった。短い条件では適応版より速い。}
+{After warm-up in Julia 1.11.6 and Python 3.12, we averaged the per-stream medians of three trials, excluding I/O and scoring. Adaptive VMO included information-rate threshold selection. With 81--129-note phrases, clustering took about 62 times as long as fixed VMO and 7.8 times as long as adaptive VMO. Separate boundary selection took another 94.3, 0.9 and 0.7 ms respectively. In the shorter suite, clustering was faster than adaptive VMO.}
+
+\secx{考察}{Discussion}
+\subx{木の保持と読み出しの効果}{What the readout contributes}
+\bi{RQ1で標準版からリンク展開版に変えるだけで厳密復元が84本増えた。標準の一覧にない分岐について、オラクルが情報を失ったとは直ちにいえない。IPSCでは親の下で続きを比較するので、異なる結末ができても共通部分を親として参照できる。リンク展開版は長さごとに過去の終点を結び直す。枝の所属が異なる理由には、この違いに加えて音高差を測る単位と入力順の影響もある。}
+{Changing only the VMO readout added 84 exact successes in RQ1. A missing branch in the native list therefore need not mean the oracle lost it. IPSC compares continuations under a parent that remains accessible after the split. Expansion reconstructs components independently at each width. Differences in membership can also reflect the unit of comparison and the order of assignments.}
+
+\bi{とくにRQ2ではIPSCとLが平均約291組と281組を返す。Nの約17組に比べて候補の点検には負担がかかる。この評価で高い復元数を得ても、少数の有用な候補を自動選択できるとはいえない。}
+{The output burden is particularly clear in RQ2. IPSC and L return about 291 and 281 groups per stream, versus 17 for N. A high retrieval count offers little assurance that a short ranked list would contain the answer.}
+
+\subx{先頭での変化と末尾での変化}{Early and late changes}
+\bi{RQ3で観測した4音の境界は式(\ref{rms})から説明できる。4音の末尾に4半音の違いがあると距離は2となる。同じ違いを先頭に移すと2音の時点で距離が約2.83となる。他に候補がない場合は延長を始められず、4音全体で距離が2になっても同じ経路では回復できない。これは判定規則から得られる例であり、RQ3では先頭の変更を試していない。}
+{Equation~(\ref{rms}) explains the four-note transition in RQ3. A terminal four-semitone change gives distance two at width four. Moving the same change to the first note gives distance 2.83 at width two. With no other matching candidates, extension cannot begin, even though the complete four-note distance is two. This is an implication of the rule. RQ3 tested only terminal changes.}
+
+\subx{速度と分析用途}{Cost and potential uses}
+\bi{過去の長句12本で抽出した組はクラスタ法が計62,394組、固定版VMOが100組だった。候補の列挙量が大きく異なるため、時間差を木構造だけに帰することはできない。分析用途では、出現位置の差から反復間隔を、代表列からの距離から変奏の幅を調べられる。拍の規則性を論じるには、音の順番に加えて実際の発音時刻を使う必要がある。}
+{Across the 12 longer streams the earlier clustering implementation exported 62,394 groups and fixed VMO exported 100. The disparity in output volume prevents attribution of the runtime gap solely to the tree. For analysis, starts can support queries about recurrence intervals and deviations from a mean can describe variation. Investigating a regular beat would additionally require onset times.}
+
+\secx{限界と今後の課題}{Limitations and future work}
+\bi{実験では単旋律の絶対音高を用い、移調、音の挿入・脱落、和音、テンポ変化を扱っていない。乱数背景は実楽曲の音階や和声の制約を再現しない。対となる入力は背景を共有するため、本数を独立な楽曲標本とみなせない。許容値と入力順による感度、別のVMO読み出し、同じ出力予算での順位付けは未検証である。}
+{The study uses absolute monophonic pitches. It does not test transposition, insertions, deletions, chords or tempo changes. Random backgrounds lack the tonal constraints of repertoire. Paired inputs share backgrounds and cannot be treated as independent pieces. Sensitivity to thresholds and order, alternative oracle readouts and ranking at matched output budgets remain open.}
+
+\bi{今後は独立した注釈のある楽譜での評価と、同じ入力・同じ抽出条件での構築時間、照会時間、ピークメモリの分離計測が必要である。オンライン更新であっても実時間処理に間に合うとは限らない。人間の聴取過程との一致には別の検証を要する。}
+{Future tests should use independently annotated scores and measure construction, query time and peak memory separately on matched inputs and export rules. Incremental updates alone do not establish real-time performance. Agreement with human listening would require independent evidence.}
+
+\secx{結論}{Conclusion}
+\bi{IPSCは、直近2音からの探索と既存候補の延長を並行し、共通部分とその後の異なる展開を長さ別に保持する。合成音列の3課題では、二つのVMO読み出しに比べて必要な位置集合を同時に復元できた入力が多かった。短い音型への余分な所属と長い反復での計算負担は残る。用途に合わせて、保持すべき階層と出力する組を区別することが今後の課題である。}
+{IPSC tests the latest pair alongside longer continuations, retaining shared openings and their continuations at successive depths. It supplied all required position sets more often than either VMO readout on the three planted retrieval tasks. Extra occurrences in short groups and the cost of long repeats remain important constraints. An open design question is which retained levels should be presented to an analyst.}
+
+\appendix
+\secx{実験の再現と監査}{Replication and audit}
+\subx{入力の再生成}{Regenerating the inputs}
+\bi{Python 3.12の\texttt{random.Random}に渡す整数は以下の式で求める。}
+{For Python 3.12's \texttt{random.Random}, initialize the generator with}
+\[
+  1000r+100\,\mathrm{ord}(a)+k .
+\]
+\bi{$r$は0～23、$a$は課題順に英小文字b、i、v、fである。$k$は表\ref{widths}の値で、RQ3では全長を用いる。同じ条件で乱数を初期化し直し、原型、順序、背景を同一に保つ。半音変化を加える処理は乱数を使わない。}
+{Here $r$ ranges from 0 through 23. The character $a$ is b, i, v or f for RQ1 through RQ4, respectively. Use $k$ from Table~\ref{widths} or the full width for RQ3. Reinitializing the generator reproduces the template, order and background. Perturbation uses no random draws.}
+
+\bi{検出器には音高だけを渡す。対照的に、採点には各コピーの位置が必要である。例えば、RQ2で24音の開始位置が$s_1,s_2$、短句の単独出現の位置が$u$なら、採点対象は次の2組となる。}
+{The detectors receive only pitches. The scorer also needs each planted position. For example, let $s_1,s_2$ be starts of the 24-note copies and $u$ the independent start in RQ2. The complete query is}
+\[
+ \{(24,\{s_1,s_2\}),\ (k,\{s_1+7,s_2+7,u\})\}.
+\]
+\bi{短句の位置が長句の先頭から7音ずれるため、親子関係の参照だけではこの問いに答えられない。}
+{The offset of seven explains why a traversal limited to descendants of the long phrase's opening cannot answer this query.}
+
+\subx{同一入力の照合}{Pairing and validation}
+\bi{各入力で3方式の出力を保存し、課題、$k$、変化条件、シードで対応付けた。表\ref{pairs}は\texttt{cases.csv}の各方式の\texttt{joint}列で二つの真偽値を集計した。RQ3の終点固定条件では、16音の開始位置$s$を$s+16-w$に変換し、長さ$w$で同じ2か所だけが含まれるかを調べた。}
+{Each input yields three outputs, paired by task, $k$, perturbation flag and seed. Table~\ref{pairs} cross-tabulates the two binary \texttt{joint} fields in \texttt{cases.csv}. For fixed endpoints in RQ3, replace each original start $s$ by $s+16-w$ and test for exactly the two resulting starts at width $w$.}
+
+\bi{Julia 1.11.6を1スレッドで用い、Python側ではNumPy 2.3.5、SciPy 1.17.0、VMO 0.30.5を使用した。\texttt{compare.py}が音列と全組を出力し、\texttt{check.py}が同じ記録から厳密復元と包含を再判定する。この検査は採点の整合性を確認する。別実装による検出器自体の検証ではない。}
+{The run used single-threaded Julia 1.11.6, NumPy 2.3.5, SciPy 1.17.0 and VMO 0.30.5. The driver \texttt{compare.py} exports pitches and groups. The checker \texttt{check.py} recomputes exact and coverage outcomes from those records. This checks scoring consistency while sharing the underlying detector outputs.}
+\section*{\bi{再現手順}{Reproducibility}}
+\bi{公開リポジトリ\cite{data}の\texttt{paper/benchmark/hierarchy}に生成、検出、照合の手順を収録した。実験ログの開始位置は0始まりであり、本稿の図と例では1を加えた。}
+{The scripts under \texttt{paper/benchmark/hierarchy} in \cite{data} generate, detect and score the streams. Add one to the zero-based starts in the machine-readable traces to obtain the positions used here.}
+\par\smallskip
+{\small
+\begin{thebibliography}{10}
+\bibitem{fo} C. Allauzen, M. Crochemore and M. Raffinot. Factor oracle: A new structure for pattern matching. \emph{SOFSEM}, 1999.
+\bibitem{lar} O. Lartillot. Efficient extraction of closed motivic patterns in multi-dimensional symbolic representations of music. \emph{ISMIR}, 2005.
+\bibitem{mp} C.-C. M. Yeh et al. Matrix Profile I: All pairs similarity joins for time series. \emph{ICDM}, 2016.
+\bibitem{val} M. Linardi, Y. Zhu, T. Palpanas and E. Keogh. Matrix Profile X: VALMOD---scalable discovery of variable-length motifs in data series. \emph{SIGMOD}, 2018.
+\bibitem{loco} D. Van Wesenbeeck, A. Yurtman, W. Meert and H. Blockeel. LoCoMotif: Discovering time-warped motifs in time series. \emph{Data Mining and Knowledge Discovery}, 2024.
+\bibitem{wang} C. Wang and S. Dubnov. Pattern discovery from audio recordings by Variable Markov Oracle: A music information dynamics approach. \emph{ICASSP}, 2015.
+\bibitem{ismir} C. Wang, J. Hsu and S. Dubnov. Music pattern discovery with Variable Markov Oracle: A unified approach to symbolic and audio representations. \emph{ISMIR}, 2015.
+\bibitem{pkg} C. Wang. \emph{VMO}, Python package 0.30.5. \url{https://pypi.org/project/vmo/0.30.5/}
+\bibitem{old} T. Shimizu. \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/46beb843cba4853945b92f254794efc92cb49fc9/paper/results/vmo-local}{Boundary benchmark, archived local timing tables}. Revision \texttt{46beb84}.
+\bibitem{data} T. Shimizu. \href{https://github.com/ttekesuke/time_series_subsequence_clustering_web/tree/048b8229da79561f19477214ccf8f901086f97f6/paper/benchmark/hierarchy}{Hierarchy benchmark, source and protocol}. Revision \texttt{048b822}. \url{https://github.com/ttekesuke/time_series_subsequence_clustering_web}
+\end{thebibliography}}
+\end{document}
