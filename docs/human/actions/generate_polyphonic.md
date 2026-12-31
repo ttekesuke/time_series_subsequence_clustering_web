@@ -1,5 +1,9 @@
 # 複数の声部を一歩ずつ作曲する（generate_polyphonic）
 
+## Night Drive
+
+MusicGenerate の SET PARAMS で「Night Drive · 3:00 · 4 parts」を押すと、編集中の設定が4声のインスト曲に置き換わる。残したい設定は先に保存する。冒頭の32ステップも再生時間に含まれ、続く352ステップと合わせて128 BPMで3分になる。低音の反復から始め、中盤で音量と明るさを落とし、後半に山場を作る。設定を調整してから RUN または RUN ON GITHUB ACTIONS で生成する。
+
 ## Complexity と Surprise
 
 MusicGenerate ではタブ2で Complexity、タブ3で対応する Surprise を指定する。対象はクラスタ生成する次元だけで、各次元の全体目標、声部の中心、幅を入力する。AREA は音の選択にも使う。固定値、直接入力の BPM、声部数、不協和度、音域制約などには新しい曲線を足さない。

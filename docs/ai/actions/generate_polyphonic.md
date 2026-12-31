@@ -1,5 +1,9 @@
 # 複数の声部を一歩ずつ作曲する（generate_polyphonic）
 
+## Night Drive
+
+MusicGenerateDialog.vue の loadNightDrive は nightDrivePreset.ts の生成した設定を applyParamsPayload で読み込み、初期入力タブに戻す。生成の送信は行わない。128 BPM で初期32＋未来352ステップ、4声、歌声0。AREA・VOL・brightness・tie に両指標を設定する。chord_range=0、density=0.2 で各声を単音にし、noise・harmonicity・attack・decay_sustain・release は初期末尾の声部別設定を使う。
+
 ## Complexity と Surprise
 
 generate_polyphonic の有効な各次元に既存の Complexity 3配列と profiles[key] の global、center、span が必要。各配列は stream_counts と同じ長さで数値0〜1。mode は both または省略。AREA は area_global / area_center / area_spread、他は *_global_complexity_target / *_stream_complexity_center / *_stream_complexity_span。generation_policy と validate_profiles を直接生成と Actions 送信の両方で使う。

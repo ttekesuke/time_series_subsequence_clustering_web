@@ -18,6 +18,17 @@
           </div>
 
           <v-btn
+            variant="tonal"
+            color="primary"
+            class="mr-2"
+            :disabled="isProcessing || music.loading"
+            title="Replace current parameters with Night Drive · 4 streams · 128 BPM"
+            @click="loadNightDrive"
+          >
+            Night Drive · 3:00 · 4 parts
+          </v-btn>
+
+          <v-btn
             color="secondary"
             variant="outlined"
             class="mr-2"
@@ -227,6 +238,7 @@ import axios from 'axios'
 import { v4 as uuidv4 } from 'uuid'
 import GridContainer from '../grid/GridContainer.vue'
 import Fft from '../audio/Fft.vue'
+import { nightDrivePreset } from '../../composables/nightDrivePreset'
 import VoiceEmbeddingDialog from './VoiceEmbeddingDialog.vue'
 import {
   canonicalizeDimensionFixedValueSource,
@@ -1951,6 +1963,13 @@ const applyParamsPayload = async (payload: any) => {
     data: hydratedLyrics[index] ?? row.data,
   }))
   await applyGenParamsFromPayload(candidate)
+}
+
+const loadNightDrive = async () => {
+  await applyParamsPayload(nightDrivePreset())
+  profileDim.value = 'area'
+  activeGenerationTab.value = 'initial-context'
+  onContextSelectedColumnsChange([])
 }
 
 /** ========== サーバ呼び出し ========== */
