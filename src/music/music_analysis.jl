@@ -1218,7 +1218,7 @@ function analyse_music_payload(
     for key in ("note","area","vol","chord_range","density","tie")
       dimension = dimensions[key]
       dimension["profile"] = music_profiles(scoring,key,dimension["values"],stream_ids,recency;
-        check=()->_check_analysis_cancel(cancel_check))
+        threshold=merge_threshold_ratio,check=()->_check_analysis_cancel(cancel_check))
     end
   end
   if compact_cluster_view

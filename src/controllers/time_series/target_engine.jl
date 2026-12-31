@@ -1,0 +1,267 @@
+# G75. Occurrences share the mass at their end position across all lengths.
+# Cache only within a request: the keys include the recency and merge tolerance.
+function profile_manager(width, threshold; low=0.)
+  PolyphonicClusterManager.Manager(ProfileRow[],threshold,2,false;
+    range_min=low,range_max=low+width,enable_occurrence_intervals=false)
+end
+
+function gap_complexity(js, threshold, r, cache)
+  gaps = diff(js)
+  all(==(first(gaps)),gaps) && return 0.
+  get!(cache,(gaps,r,threshold)) do
+    m = profile_manager(1.,threshold)
+    for g in gaps
+      PolyphonicClusterManager.add_data_point_permanently!(m,[g/(g+first(gaps))])
+    end
+    first(profile_dispersion(m,1.,r,nothing))
+  end
+end
+
+function profile_dispersion(m,width,r,cache)
+  n = length(m.data)
+  levels = PolyphonicClusterManager.collect_clusters_each(m)
+  mult = zeros(Int,n)
+  for (k,group) in levels, v in values(group), i in PolyphonicClusterManager._cluster_si_view(v)
+    mult[i+k] += 1
+  end
+  w = [exp(-(n-j)*r/n^(1-r)) for j in 1:n]
+  z = den = timing = 0.
+  for k in sort!(collect(keys(levels)))
+    group = levels[k]
+    ss = sw = sq = cost = 0.
+    # Scalar fast path is the weighted all-pairs identity. With changing
+    # polyphony, compare the representative sets explicitly, including rests.
+    scalar = all(v -> all(row -> length(row)==1, PolyphonicClusterManager._cluster_as_view(v)),values(group))
+    mu = zeros(k)
+    seen = Tuple{Float64,Vector{ProfileRow}}[]
+    for id in sort!(collect(keys(group)))
+      v = group[id]
+      js = PolyphonicClusterManager._cluster_si_view(v)
+      q = u = 0.
+      for (pos,i) in enumerate(js)
+        q += w[i+k]
+        t = w[i+k]/mult[i+k]
+        cost += t
+        pos >= 4 && (u += t) # two or more gaps are needed before timing contributes
+      end
+      q == 0 && continue
+      if cache !== nothing && u > 0
+        timing += u*gap_complexity(js,m.merge_threshold_ratio,r,cache)
+      end
+      rep = PolyphonicClusterManager._cluster_as_view(v)
+      if scalar
+        for j in 1:k
+          d = rep[j][1]-mu[j]
+          sq += sw*(q/(sw+q))*d*d
+          mu[j] += d*(q/(sw+q))
+        end
+      else
+        for (p,other) in seen
+          sq += p*q*sum(profile_distance(rep[j],other[j],width)^2 for j in 1:k)
+        end
+        push!(seen,(q,collect(rep)))
+      end
+      sw += q
+      ss += q*q
+    end
+    sw == 0 && continue
+    d = scalar ? sqrt(2*sq/(sw*k))/width : sqrt(2*sq/(sw^2*k))
+    d *= max(0.,1-ss/sw^2)
+    z += cost*d
+    den += cost
+  end
+  return den == 0 ? (0.,0.) : (z/den,timing/den)
+end
+
+function g75(m,width,r,cache)
+  length(m.data)<2 && return 0.
+  d,a = profile_dispersion(m,width,r,cache)
+  t = sqrt(2.)
+  return clamp(t*d+(1-t*d)*t*a,0.,1.)
+end
+
+# One vote per matching historical endpoint and length, latest endpoint wins ties.
+function cluster_prediction(m,width)
+  n = length(m.data)
+  n < 2 && return nothing
+  votes = Dict{ProfileRow,Tuple{Int,Int}}()
+  for task in m.tasks, start in keys(task.member_squared_distances)
+    j = start + task.length
+    j < n || continue
+    row = m.data[j+1]
+    count,lastpos = get(votes,row,(0,0))
+    votes[row] = (count+1,max(lastpos,j))
+  end
+  !isempty(votes) && return argmax(votes)
+  isempty(m.data[end]) && return nothing
+  best = 1.
+  result = nothing
+  for j in n-1:-1:1
+    isempty(m.data[j]) && continue
+    d = profile_distance(m.data[j],m.data[end],width)
+    if d < best
+      result,best = m.data[j+1],d
+    end
+  end
+  return result
+end
+
+# Online scalar experts: cluster successor, repeated intervals, repeated changes.
+const ExpertStats = Tuple{Float64,Int,Int}
+mutable struct ScalarPrediction
+  stats::Vector{ExpertStats}
+  path::Vector{Float64}
+  changes::Dict{Int,Tuple{ExpertStats,ExpertStats}}
+end
+ScalarPrediction() = ScalarPrediction(fill((0.,0,0),2),ones(2),Dict())
+function advance_expert(state,g,u,count)
+  b,k,n = state
+  g === nothing && return (b+log2(count),k,n)
+  hit = g==u
+  p = hit ? (k+0.5)/(n+1) : (n-k+0.5)/(max(count-1,1)*(n+1))
+  return (b-log2(p),k+hit,n+1)
+end
+
+function scalar_prediction!(state,m,lo,hi,u=nothing)
+  x = [a[1] for a in m.data]
+  n = length(x)
+  count = hi-lo+1
+  base = cluster_prediction(m,max(count-1,1))
+  delta = diff(x)
+  z = suffix_matches(delta)
+  interval = nothing
+  if length(z)>1
+    len,i = findmax(view(z,2:length(z)))
+    if len>0
+      y = x[end]+delta[end-i+1]
+      lo<=y<=hi && (interval=y)
+    end
+  end
+  guesses = (isnothing(base) ? nothing : base[1],interval)
+  prior = [min(state.path[i],state.path[3-i]+log2(max(n,1))) for i in 1:2]
+  a = guesses[2]!==nothing && (guesses[1]===nothing || prior[2]<prior[1]) ? 2 : 1
+  orig = chosen = guesses[a]
+  best = 0.
+  for p in 2:div(n,3)
+    all(j->2*x[n-2p+j]==x[n-3p+j]+x[n-p+j],1:p) || continue
+    any(j->x[n-2p+j]!=x[n-p+j],1:p) || continue
+    v = 2*x[n-p+1]-x[n-2p+1]
+    lo<=v<=hi || continue
+    b,c = get(state.changes,p,((0.,0,0),(0.,0,0)))
+    saving = b[1]-c[1]-(2*ndigits(p-1;base=2)-1)
+    if saving>0 && saving>=best
+      chosen,best = v,saving
+    end
+    if u!==nothing
+      state.changes[p] = (advance_expert(b,orig,u,count),advance_expert(c,v,u,count))
+    end
+  end
+  if u!==nothing
+    for i in 1:2
+      b = state.stats[i]
+      c = advance_expert(b,guesses[i],u,count)
+      state.path[i] = prior[i]+c[1]-b[1]
+      state.stats[i] = c
+    end
+  end
+  return chosen
+end
+
+# Trial writes are rolled back even if scoring throws.
+function trial_complexity(m,row,width,r,cache)
+  if length(m.data)<2
+    branch = deepcopy(m)
+    PolyphonicClusterManager.add_data_point_permanently!(branch,row)
+    return g75(branch,width,r,cache)
+  end
+  oldwidth = m.value_width
+  PolyphonicClusterManager.start_transaction!(m)
+  try
+    PolyphonicClusterManager.reset_updated_ids_for_simulation!(m)
+    PolyphonicClusterManager.add_data_point_permanently!(m,row)
+    return g75(m,width,r,cache)
+  finally
+    PolyphonicClusterManager.rollback!(m)
+    m.value_width = oldwidth
+  end
+end
+
+# B compares just one decision. Later notes are forced by the predictor.
+function boundary_loss(m,state,u,i,lastzero,C,R,lo,hi,cache)
+  branch = deepcopy(m)
+  st = deepcopy(state)
+  loss = 0.
+  for j in i:lastzero
+    if j>i
+      u = scalar_prediction!(st,branch,lo,hi)
+      isnothing(u) && return Inf
+    end
+    scalar_prediction!(st,branch,lo,hi,u)
+    PolyphonicClusterManager.add_data_point_permanently!(branch,Float64[u])
+    loss += abs(g75(branch,max(hi-lo,1),R[j],cache)-C[j])
+  end
+  return loss
+end
+
+function generate_paired!(m,seed,C,S,R,lo,hi)
+  state = ScalarPrediction()
+  cache = Dict{Tuple{Vector{Int},Float64,Float64},Float64}()
+  profile = Dict{String,Any}(key=>Union{Nothing,Float64}[] for key in PROFILE_KEYS)
+  profile["exactLength"] = Int[]
+  values = copy(seed)
+  width = max(hi-lo,1)
+  function commit!(u,r)
+    pred = scalar_prediction!(state,m,lo,hi,u)
+    row = Float64[u]
+    ctx = profile_context(m.data,width,r)
+    details = profile_score(ctx,row)
+    PolyphonicClusterManager.add_data_point_permanently!(m,row)
+    for key in PROFILE_KEYS
+      val = key=="combined" ? g75(m,width,r,cache) :
+            key=="surprise" ? (isnothing(pred) ? nothing : Float64(pred!=u)) :
+            getproperty(details,Symbol(key))
+      push!(profile[key],val)
+    end
+    push!(profile["exactLength"],ctx.longest)
+  end
+  for u in seed
+    commit!(u,first(R))
+  end
+  paid = debt = 0.
+  for i in eachindex(C)
+    s = S[i]
+    s==0 && (paid=debt=0.)
+    g = scalar_prediction!(state,m,lo,hi)
+    valid = g!==nothing
+    if valid
+      paid += s
+      bound = lo==hi && g==lo ? 0. : 1.
+      debt = clamp(debt,-bound,bound)
+    end
+    if valid && s==0 && lo<=g<=hi
+      u = Int(g)
+    else
+      function cost(v)
+        c = abs(trial_complexity(m,Float64[v],width,R[i],cache)-C[i])
+        valid || return (0.,c,0.,0.,v)
+        b = abs(s+debt-(v!=g))
+        return (max(0.,b-min(1.,paid)),c,b,abs(v-g),v)
+      end
+      u = argmin(cost,lo:hi)
+      if valid && u!=g && s>0 && i<length(S) && S[i+1]==0
+        stop = i+1
+        while stop<length(S) && S[stop+1]==0
+          stop += 1
+        end
+        original = u
+        u = argmin((v for v in lo:hi if v!=g)) do v
+          (boundary_loss(m,state,v,i,stop,C,R,lo,hi,cache),v!=original,v)
+        end
+      end
+    end
+    valid && (debt += s-(u!=g))
+    commit!(u,R[i])
+    push!(values,u)
+  end
+  return values,profile
+end

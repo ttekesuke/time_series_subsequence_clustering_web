@@ -175,7 +175,7 @@
           />
 
           <v-text-field v-model.number="profileRecency" type="number" min="0" max="1" step="0.01"
-            label="Profile recency (0 = all history, 1 = latest match)" />
+            label="Profile recency (0 = uniform, 1 = strongest recent weighting)" />
           <v-radio-group
             v-model="pitchClusterMode"
             label="Pitch clustering"

@@ -34,6 +34,7 @@
         "generate": {
           "first_elements": "0,1,3",
           "complexity_transition": "0.2,0.5",
+          "surprise_transition": "0,0.25",
           "merge_threshold_ratio": 0.02,
           "range_min": 0,
           "range_max": 11,
@@ -60,6 +61,7 @@
           "stream_strength_target": [0.5],
           "stream_strength_spread": [0.2],
           "dissonance_target": [0.3],
+          "profiles": {"vol": {"mode":"both","global":[0],"center":[0],"span":[0]}},
           "vol_global_complexity_target": [0.5],
           "vol_stream_complexity_center": [0.5],
           "vol_stream_complexity_span": [0.2],

@@ -84,7 +84,8 @@ function dispatch_generate_polyphonic()
     end
   end
 
-  _validate_generate_polyphonic_request!(gp_dict)
+  request = _validate_generate_polyphonic_request!(gp_dict)
+  generation_policy(gp_dict,request.stream_counts)
 
   # Always use a fresh run identifier, including when a saved request is replayed.
   request_id = string(uuid4())

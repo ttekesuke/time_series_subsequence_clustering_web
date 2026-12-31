@@ -1,9 +1,9 @@
 # Replay actual observations. This function never sees the generation targets.
-function music_profiles(scoring, key, values, ids, recency; check=()->nothing)
+function music_profiles(scoring, key, values, ids, recency; threshold=Config.DEFAULT_POLYPHONIC_MERGE_THRESHOLD_RATIO,check=()->nothing)
   width = scoring.profile_width(key)
   streams = values["streams"]
   by_id = Dict(string(id)=>scoring.profile_series(
-    _make_poly_series(streams[string(id)]),width,recency;check=check) for id in ids)
+    _make_poly_series(streams[string(id)]),width,recency;threshold=threshold,check=check) for id in ids)
   if key in ("note","tie")
     rows = _make_poly_series(values["global"])
   else
@@ -16,5 +16,5 @@ function music_profiles(scoring, key, values, ids, recency; check=()->nothing)
       for i in eachindex(values["global"])]
   end
   return Dict("streams"=>by_id,
-    "global"=>scoring.profile_series(rows,width,recency;check=check))
+    "global"=>scoring.profile_series(rows,width,recency;threshold=threshold,check=check))
 end

@@ -1,12 +1,12 @@
 # 候補の仮追加と複雑度の採点
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-[causal_profile.jl](../../../src/controllers/time_series/causal_profile.jl) の profile_context / profile_score / profile_series を共有。確定履歴の逆順に Z 法を適用し、完全一致する最長の末尾に続いた値を1位置1票とする。完全一致がなければ距離1未満の最近傍1時点へ戻す。exactLength が 0 で surprise が有効ならこの補完。根拠がなければ null。距離 d は値域幅で割り 1 で飽和。票は最新の対象からの経過 t で (1−recency)^t 倍。Surprise は 1−max(票数/最大票数 × (1−d))。confidence は最大票の割合×文脈類似度。
+target_engine.jl の g75 は終端を共有する各長さに重みを配分し、代表列の全組距離と出現頻度の補正を使う。出現位置の差もクラスタ化する。Recency は入力を用いる。scalar_prediction! はクラスタ後続、音程、反復変化を過去の符号長で選択する。
 
-combined は shape（直前との差）、diversity（過去の行との時間加重平均距離）、mass（最長再利用長 L に対して 1/(1+L)、履歴全長の一致は0）、occurrence（同じ行の直近2間隔の絶対差÷大きい間隔）の有効項の平均。新方式は近似クラスタ木の総和や候補間の再正規化を使わない。Merge threshold はクラスタ表示と従来方式に作用する。両軸指定なら大きい方の絶対誤差を最小化。単系列では次に小さい方を比較。多声では各スコープの最大誤差に既存の制約コストも合わせる。全履歴の再分析は系列ごとに二次時間、各時点の作業領域は線形。検証は [profile_replay.jl](../../../scripts/profile_replay.jl) を参照。
+多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 
-音高と AREA の距離は AREA_MOVE_BINS で許される最大移動量（現在は12半音）を基準にする。Exact context length は完全一致した直前の長さ。0 の場合は近い値からの補完、または予測材料不足を表す。
+単一数列では予測外れの過不足を繰り越し、指定0では予測を優先する。直後に0が続き、今回予測を外す場合は、各候補から0の区間末まで予測を仮に続ける。指定 Complexity との絶対差の合計が最小になる現在の1音だけを確定する。
 
 ## 従来の処理と共通仕様
 

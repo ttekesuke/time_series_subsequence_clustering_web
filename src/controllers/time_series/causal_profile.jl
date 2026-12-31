@@ -114,69 +114,142 @@ function profile_score(ctx, row)
   return (; combined, surprise, confidence=ctx.confidence, diversity, shape, mass, occurrence)
 end
 
-function profile_series(data, width, recency; check=()->nothing)
+function profile_series(data,width,recency; threshold=Config.DEFAULT_POLYPHONIC_MERGE_THRESHOLD_RATIO,check=()->nothing)
   axes = Dict{String,Any}(key=>Union{Nothing,Float64}[] for key in PROFILE_KEYS)
-  matches = Int[]
+  axes["exactLength"] = Int[]
+  m = profile_manager(width,threshold)
+  cache = Dict{Tuple{Vector{Int},Float64,Float64},Float64}()
   for i in eachindex(data)
     check()
     r = recency isa AbstractVector ? recency[i] : recency
     ctx = profile_context(view(data,1:i-1),width,r)
-    push!(matches,ctx.longest)
-    score = profile_score(ctx,data[i])
+    push!(axes["exactLength"],ctx.longest)
+    details = profile_score(ctx,data[i])
+    pred = cluster_prediction(m,width)
+    PolyphonicClusterManager.add_data_point_permanently!(m,data[i])
     for key in PROFILE_KEYS
-      push!(axes[key],getproperty(score,Symbol(key)))
+      v = key=="combined" ? g75(m,width,r,cache) :
+          key=="surprise" ? (isnothing(pred) ? nothing : Float64(pred!=data[i])) :
+          getproperty(details,Symbol(key))
+      push!(axes[key],v)
     end
   end
-  axes["exactLength"] = matches
   return axes
 end
 
-# Lexicographic minimax. An unforecastable step has no surprise error.
-function profile_loss(score, complexity, surprise)
-  c = isnothing(complexity) || isnothing(score.combined) ? 0.0 : abs(score.combined-complexity)
-  s = isnothing(surprise) || isnothing(score.surprise) ? 0.0 : abs(score.surprise-surprise)
-  return (max(c,s),min(c,s))
-end
-
-function validate_profiles(gp, n)
-  profiles = get(gp,"profiles",Dict())
+function validate_profiles(gp,n,required)
   invalid(msg) = _invalid_generate_polyphonic_request("invalid_profile",msg)
-  profiles isa AbstractDict || invalid("profiles must be an object")
-  for (key,p) in profiles
+  raw = get(gp,"profiles",Dict())
+  raw isa AbstractDict || invalid("profiles must be an object")
+  profiles = _to_string_dict(raw)
+  function curve(xs,name)
+    xs isa AbstractVector && length(xs)==n &&
+      all(x->x isa Real && !(x isa Bool) && 0<=x<=1,xs) ||
+      invalid("$name requires $n numbers in [0,1]")
+    return xs
+  end
+  for key in keys(profiles)
     (haskey(_POLYPHONIC_DIMENSION_CONTRACT,key) || key in ("tie","voice_token")) ||
       invalid("Unknown profile dimension: $key")
-    p isa AbstractDict || invalid("Invalid profile for $key")
-    mode = get(p,"mode",nothing)
-    mode in ("both","complexity","surprise") || invalid("Invalid profile mode for $key")
-    mode == "complexity" && continue
-    for field in ("global","center","span")
-      xs = get(p,field,nothing)
-      xs isa AbstractVector && length(xs)==n &&
-        all(x->x isa Real && !(x isa Bool) && 0<=x<=1, xs) ||
-        invalid("profiles.$key.$field must contain $n numbers in [0,1]")
-    end
   end
-  return profiles
+  active = Dict{String,Any}()
+  for key in required
+    p = get(profiles,key,nothing)
+    p isa AbstractDict || invalid("Missing profiles.$key")
+    p = _to_string_dict(p)
+    get(p,"mode","both")=="both" ||
+      invalid("$key requires Complexity and Surprise")
+    for field in ("global","center","span")
+      curve(get(p,field,nothing),"profiles.$key.$field")
+    end
+    names = key=="area" ? ("area_global","area_center","area_spread") :
+      ("$(key)_global_complexity_target","$(key)_stream_complexity_center","$(key)_stream_complexity_span")
+    curves = map(names,("global","center","spread")) do name,alias
+      fallback = key in ("area","tie","voice_token") ? nothing : get(gp,"$(key)_$alias",nothing)
+      curve(get(gp,name,fallback),name)
+    end
+    active[key] = (;surprise=p,complexity=curves,counts=gp["stream_counts"])
+  end
+  return active
 end
 
 function profile_targets(profiles,key,i,n)
-  p = get(profiles,key,nothing)
-  isnothing(p) && return nothing
-  use_c = p["mode"] != "surprise"
-  if p["mode"] == "complexity"
-    return (;use_c, g=nothing, streams=fill(nothing,n))
-  end
-  return (;use_c, g=Float64(p["global"][i]),
+  info = get(profiles,key,nothing)
+  isnothing(info) && return nothing
+  p = info.surprise
+  return (;info,i,n,g=Float64(p["global"][i]),
     streams=generate_centered_targets(n,p["center"][i],p["span"][i]))
 end
 
-function profile_cost(ctx,row,target,control,slot)
-  s = slot==0 ? control.g : control.streams[slot]
-  return first(profile_loss(profile_score(ctx,row),control.use_c ? target : nothing,s))
+# Replay actual committed rows, not trial candidates. Each local context owns
+# its scratch manager and gap cache, including during parallel music jobs.
+function profile_context(manager::PolyphonicClusterManager.Manager,key)
+  width = profile_width(key)
+  m = profile_manager(width,manager.merge_threshold_ratio)
+  missed = Union{Nothing,Float64}[]
+  for row in manager.data
+    pred = cluster_prediction(m,width)
+    push!(missed,isnothing(pred) ? nothing : Float64(pred!=row))
+    PolyphonicClusterManager.add_data_point_permanently!(m,row)
+  end
+  return (;m,width,missed,pred=cluster_prediction(m,width),r=manager.recency,
+    cache=Dict{Tuple{Vector{Int},Float64,Float64},Float64}(),costs=Dict{Tuple{Int,ProfileRow},Float64}())
 end
 
-profile_context(manager::PolyphonicClusterManager.Manager, key) =
-  profile_context(manager.data, profile_width(key), manager.recency)
+function lane_target(control,slot,j,is_s)
+  p = control.info.surprise
+  a,b,c = is_s ? (p["global"],p["center"],p["span"]) : control.info.complexity
+  slot==0 && return Float64(a[j])
+  n = control.n
+  return generate_centered_targets(n,b[j],c[j])[slot]
+end
+
+function music_cost(ctx,row,target,control,slot)
+  i = control.i
+  s = slot==0 ? control.g : control.streams[slot]
+  c = trial_complexity(ctx.m,row,ctx.width,ctx.r,ctx.cache)
+  loss = abs(c-target)
+  ctx.pred===nothing && return loss
+  miss = Float64(ctx.pred!=row)
+  s==0 && return miss+loss
+  debt = paid = 0.
+  n = length(ctx.missed)
+  for j in max(1,i-n):i-1
+    expected = lane_target(control,slot,j,true)
+    if expected==0
+      debt = paid = 0.
+      continue
+    end
+    observed = ctx.missed[n-i+j+1]
+    observed===nothing && continue
+    paid += expected
+    debt = clamp(debt,-1.,1.)+expected-observed
+  end
+  excess = max(0.,abs(s+clamp(debt,-1.,1.)-miss)-min(1.,paid+s))
+  # Forecast each lane separately. Future harmony, voice allocation and
+  # candidate windows are enforced at actual selection, not during projection.
+  if miss==1 && i<length(control.info.counts) && lane_target(control,slot,i+1,true)==0
+    branch = deepcopy(ctx.m)
+    PolyphonicClusterManager.add_data_point_permanently!(branch,row)
+    count = 1
+    for j in i+1:length(control.info.counts)
+      lane_target(control,slot,j,true)==0 || break
+      pred = cluster_prediction(branch,ctx.width)
+      pred===nothing && break
+      PolyphonicClusterManager.add_data_point_permanently!(branch,pred)
+      loss += abs(g75(branch,ctx.width,ctx.r,ctx.cache)-lane_target(control,slot,j,false))
+      count += 1
+    end
+    loss /= count
+  end
+  return excess+loss
+end
+
+function profile_cost(ctx,row,target,control,slot)
+  get!(ctx.costs,(slot,copy(row))) do
+    music_cost(ctx,row,target,control,slot)
+  end
+end
 
 # Keep results self-contained even when the user subsequently edits params.
 function profile_comparison(axes, seed, c, s)

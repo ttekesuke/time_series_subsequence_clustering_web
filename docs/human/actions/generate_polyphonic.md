@@ -1,12 +1,10 @@
 # 複数の声部を一歩ずつ作曲する（generate_polyphonic）
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-MusicGenerate の「3. Surprise & scoring」で次元ごとに選ぶ。既存の保存データでは全次元が Legacy。Surprise only ではタブ2の複雑度目標を使わない。両方を使うときはタブ2で複雑度、タブ3で意外性を設定する。Global は全体、Center は声部の中心、Span は声部間の幅。固定値、音域制限、タイの継続は引き続き有効。AREA は音域の選択と実音の選択に作用する。
+MusicGenerate ではタブ2で Complexity、タブ3で対応する Surprise を指定する。対象はクラスタ生成する次元だけで、各次元の全体目標、声部の中心、幅を入力する。AREA は音の選択にも使う。固定値、直接入力の BPM、声部数、不協和度、音域制約などには新しい曲線を足さない。
 
-[共通の計算方法](../domains/metrics.md)
-
-新方式の結果は profileComparison に全体の目標、出力から再計算した値、平均絶対誤差（MAE）、有効件数を保存する。声部別の曲線と voice_token はこの集計には含めない。AREA は最終音の帯域で測り直す。
+多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 
 ## 従来の処理と共通仕様
 

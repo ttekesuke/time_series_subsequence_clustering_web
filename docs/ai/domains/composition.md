@@ -1,10 +1,10 @@
 # 初期コンテキストから多声曲を作る
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-MusicGenerateDialog の loadProfiles / savedProfiles は次元別の選択と Global / Center / Span を保存・復元する。MusicGenerate では Surprise 曲線を追加表示。従来の描画・音源用 timeSeries は同じ形式。
+MusicGenerateDialog.vue の profileDims は固定値を除外。従来の直接指定 tie_center / tie_spread を保持した場合は tie を除外。クラスタ生成の tie と音声生成が必要な voice_token は有効時のみ含める。旧ファイルの不足欄は画面上で0初期化。API は補完せず拒否する。
 
-[共通の計算方法](../domains/metrics.md)
+多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 
 ## 従来の処理と共通仕様
 

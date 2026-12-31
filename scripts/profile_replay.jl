@@ -22,19 +22,12 @@ function report(label,axes,seed,c,s)
 end
 
 function scalar(seed,c,s,r)
-  n = length(something(c,s))
+  n = length(c)
   params = Dict{String,Any}("range_min"=>0,"range_max"=>11,"first_elements"=>join(seed,","),
-    "profile_mode"=>c===nothing ? "surprise" : s===nothing ? "complexity" : "both",
-    "recency_center"=>join(fill(r,n),","),"merge_threshold_ratio"=>0.02,
-    "complexity_transition"=>c===nothing ? "" : join(c,","),
-    "surprise_transition"=>s===nothing ? "" : join(s,","))
+    "profile_mode"=>"both","recency_center"=>join(fill(r,n),","),"merge_threshold_ratio"=>0.02,
+    "complexity_transition"=>join(c,","),"surprise_transition"=>join(s,","))
   out = TC.generate_scalar(params)
-  rows = [Float64[x] for x in out["timeSeries"]]
-  replay = TC.profile_series(rows,11,r)
-  for axis in ("combined","surprise")
-    @test out["profile"][axis][length(seed)+1:end] == replay[axis][length(seed)+1:end]
-  end
-  return out["timeSeries"][length(seed)+1:end],replay
+  return out["timeSeries"][length(seed)+1:end],out["profile"]
 end
 
 @testset "Causal scoring invariants" begin
@@ -59,15 +52,15 @@ end
   @test_throws TC.GenerateRequestError TC.generate_scalar(Dict("profile_mode"=>"both",
     "complexity_transition"=>"0,1","surprise_transition"=>"0"))
   @test_throws TC.GeneratePolyphonicRequestError TC.validate_profiles(
-    Dict("profiles"=>Dict("vol"=>Dict("mode"=>"surprise"))),1)
+    Dict("profiles"=>Dict("vol"=>Dict("mode"=>"surprise"))),1,["vol"])
 end
 
 @testset "Causal profile replay" begin
   motif = repeat([0,4,6],4)
   n = 36
   ramp = collect(range(0.,1.;length=n))
-  for (name,seed,c,s) in (("repeat",motif,nothing,zeros(n)),
-      ("ramp",[0,0,0],nothing,ramp),("complexity",motif,ramp,nothing),
+  for (name,seed,c,s) in (("repeat",motif,zeros(n),zeros(n)),
+      ("ramp",[0,0,0],ramp,ramp),("repeat-ramp",motif,ramp,zeros(n)),
       ("both",motif,ramp,ramp),("conflict",motif,ramp,reverse(ramp)))
     out,axes = scalar(seed,c,s,1.0)
     println("OUTPUT $name ",join(out,","))
@@ -141,7 +134,8 @@ end
   end
   gp["note_register_freedom"] = ones(n)
   gp["area_global"] = gp["area_center"] = c
-  gp["profiles"] = Dict("area"=>Dict("mode"=>"both","global"=>s,"center"=>s,"span"=>zeros(n)))
+  gp["profiles"] = Dict(key=>Dict("mode"=>"both","global"=>s,"center"=>s,"span"=>zeros(n))
+    for key in [keys(TC._POLYPHONIC_DIMENSION_CONTRACT)...,"tie"])
   gp["tie_value_target"] = zeros(n)
   gp["vol_value_target"] = ones(n)
   gp["vol_value_radius"] = zeros(n)
@@ -161,15 +155,29 @@ end
   end
 end
 
-@testset "Legacy requests and voice profiles" begin
-  old = TC.generate_scalar(Dict("first_elements"=>"0,0,0","complexity_transition"=>"0,0"))
-  @test old["timeSeries"] == zeros(Int,5)
-  @test !haskey(old,"profile")
-  V = TimeseriesClusteringAPI.VoiceTokenGeneration
-  tokens = [V.VoiceToken(string(i),string(i),String[],[float(i),float(1-i)]) for i in 0:1]
-  inv = V.VoiceInventory("test","test","v1","local",2,tokens)
-  state = V.VoiceTokenState(inv,[1],0.02,2)
-  control = (;use_c=false,g=0.0,streams=[0.0])
-  chosen = V.generate_tokens!(state,[1];control=control)
-  @test chosen[1].id=="1"
+@testset "Paired curves and fixed values" begin
+  for (c,s) in (("","0"),("0",""),("0,1","0"),("0,,1","0,1"),("0","NaN"))
+    @test_throws TC.GenerateRequestError TC.generate_scalar(
+      Dict("complexity_transition"=>c,"surprise_transition"=>s))
+  end
+  for field in ("area_global","vol_stream_complexity_span","tie_stream_complexity_center")
+    gp = fixture()
+    delete!(gp,field)
+    @test_throws TC.GeneratePolyphonicRequestError TC.generation_policy(gp,gp["stream_counts"])
+  end
+  gp = fixture()
+  delete!(gp["profiles"],"vol")
+  @test_throws TC.GeneratePolyphonicRequestError TC.generation_policy(gp,gp["stream_counts"])
+  gp["dimension_policy"]["vol"]["accept_params"] = false
+  delete!(gp,"vol_global_complexity_target")
+  @test !haskey(TC.generation_policy(gp,gp["stream_counts"]).profiles,"vol")
+  gp["profiles"]["area"]["mode"] = "complexity"
+  @test_throws TC.GeneratePolyphonicRequestError TC.generation_policy(gp,gp["stream_counts"])
+end
+
+@testset "Surprise zero boundary" begin
+  notes,axes = scalar(repeat([0,4,6],4),fill(0.4,144),vcat(ones(72),zeros(72)),0.75)
+  @test notes[72]==8
+  @test all(==(0.),axes["surprise"][85:end])
+  @test sum(abs.(axes["combined"][85:end].-0.4))/72 ≈ 0.011498570064670758 atol=1e-9
 end

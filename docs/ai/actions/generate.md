@@ -1,10 +1,10 @@
 # 複雑度の目標に沿って数列を伸ばす（generate）
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-generate.profile_mode は legacy / complexity / surprise / both。surprise_transition は complexity_transition と同じ CSV。both では同じ長さが必要。無効な軸の目標は null。surprise_transition も mode も省略した場合は legacy。新方式は response.profile と surpriseTransition を返す。例は {"generate":{"first_elements":"0,4,6,0,4,6","range_min":0,"range_max":11,"profile_mode":"surprise","surprise_transition":"0,0,0"}}。
+generate.complexity_transition と surprise_transition は同数・非空の CSV で各値は0〜1。profile_mode は省略または both。欠落、空セル、範囲外、片方だけのモードは invalid_profile。scalar_actions.jl から target_engine.jl の generate_paired! を呼ぶ。
 
-[共通の計算方法](../domains/metrics.md)
+単一数列では予測外れの過不足を繰り越し、指定0では予測を優先する。直後に0が続き、今回予測を外す場合は、各候補から0の区間末まで予測を仮に続ける。指定 Complexity との絶対差の合計が最小になる現在の1音だけを確定する。
 
 ## 従来の処理と共通仕様
 
@@ -12,15 +12,15 @@ generate.profile_mode は legacy / complexity / surprise / both。surprise_trans
 |---|---|
 | HTTP | `POST /api/web/time_series/generate` |
 | 実装 | `TimeSeriesController.generate` |
-| 入力 | generate.first_elements、complexity_transition、recency_center はカンマ区切り。range_min/max が候補整数の両端。 |
-| 出力 | timeSeries、complexityTransition、compressedClusterSpans、processingTime。初期区間の目標はnull。 |
-| 分岐・失敗 | 範囲の逆転は422 invalid_range。recencyの不足分は0、compact指定で木とtimelineを省く。 |
+| 入力 | generate.first_elements、complexity_transition、surprise_transition、recency_center はカンマ区切り。range_min/max が候補整数の両端。 |
+| 出力 | timeSeries、complexityTransition、surpriseTransition、profile、compressedClusterSpans、processingTime。初期区間の目標はnull。 |
+| 分岐・失敗 | 範囲の逆転は422 invalid_range。recencyの不足分は0.75、compact指定で木とtimelineを省く。 |
 
 ## 実行順
 
-1. 初期列を固定レンジでクラスタ化しキャッシュを作る。
-2. 目標ごとに全候補を仮追加し、距離・量・形・出現間隔の指標を採点する。
-3. 目標に近い候補だけを永久追加しキャッシュを更新する。
+1. 初期列を固定レンジで順にクラスタ化する。
+2. 各位置で予測し、必要な候補を仮追加して2指標を採点する。
+3. 選んだ1音だけを確定し、予測履歴を更新する。
 
 ## 要求の形
 
@@ -29,6 +29,7 @@ generate.profile_mode は legacy / complexity / surprise / both。surprise_trans
   "generate": {
     "first_elements": "0,1,3",
     "complexity_transition": "0.2,0.5",
+    "surprise_transition": "0,0.25",
     "merge_threshold_ratio": 0.02,
     "range_min": 0,
     "range_max": 11,

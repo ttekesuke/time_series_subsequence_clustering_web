@@ -1,10 +1,8 @@
 # 歌詞トークン、音響埋め込み、VOICEVOX
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-音声機能を使う場合は voice_token にも Surprise を設定できる。歌詞を継続しなければならない場合は継続を優先する。
-
-[共通の計算方法](../domains/metrics.md)
+音声トークンをクラスタから選ぶときだけ、音声の Complexity と Surprise を指定する。直接指定した歌詞はそのまま使う。
 
 ## 従来の処理と共通仕様
 

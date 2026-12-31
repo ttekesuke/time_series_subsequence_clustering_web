@@ -1,10 +1,8 @@
 # 歌詞トークン、音響埋め込み、VOICEVOX
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-generate_tokens! の control は省略時に従来動作。指定時は埋め込み列に profile_cost を適用する。声部の誤差を優先し、全体・協調・遷移コストは同点判定に使う。
-
-[共通の計算方法](../domains/metrics.md)
+VOICEVOX が有効で voice_stream_counts に正の値があれば profiles.voice_token と既存の Complexity 3配列を検証する。forced_tokens の優先順位は維持。埋め込みは timeSeries の列にないため profileComparison の対象外。
 
 ## 従来の処理と共通仕様
 

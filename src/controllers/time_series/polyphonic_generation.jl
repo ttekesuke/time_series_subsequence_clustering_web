@@ -727,6 +727,113 @@ end
 # ------------------------------------------------------------
 generate_polyphonic() = generate_polyphonic_params(_subhash(_payload(), "generate_polyphonic"))
 
+function _normalize_fixed_value_for_dim(key::String, raw)
+  contract = get(_POLYPHONIC_DIMENSION_CONTRACT, key, nothing)
+  contract === nothing && return _parse_float(raw)
+  min_value = float(contract["min"])
+  max_value = float(contract["max"])
+  if Bool(contract["is_int"])
+    return float(clamp(_parse_int(raw), Int(round(min_value)), Int(round(max_value))))
+  end
+  return clamp(_parse_float(raw), min_value, max_value)
+end
+
+# Direct execution and Actions dispatch must reject the same missing curves.
+function generation_policy(gp,stream_counts)
+  tie_cluster_param_keys = (
+    "tie_global_complexity_target",
+    "tie_stream_complexity_center",
+    "tie_stream_complexity_span",
+    "tie_concordance",
+    "tie_value_target",
+    "tie_value_radius",
+    "tie_rate_target", # backward-compatible alias for tie_value_target
+  )
+  clustered_tie_enabled = any(haskey(gp, key) for key in tie_cluster_param_keys)
+
+  function _canonical_dim_key(raw_key)::Union{Nothing,String}
+    s = lowercase(strip(string(raw_key)))
+    return haskey(_POLYPHONIC_DIMENSION_CONTRACT, s) ? s : nothing
+  end
+
+  managed_dims = collect(keys(_POLYPHONIC_DIMENSION_CONTRACT))
+  dim_accept = Dict{String,Bool}()
+  dim_fixed = Dict{String,Float64}()
+  dim_fixed_source = Dict{String,String}()
+
+  function _normalize_fixed_value_source(raw)::String
+    s = lowercase(strip(string(raw)))
+    s in ("initial_context_last_step", "initial_context", "context_last_step", "last_step", "last-step") && return "initial_context_last_step"
+    return "manual_input"
+  end
+
+  # Internal defaults and UI metadata share one JSON contract. UI defaults
+  # remain separate fields so server-only requests preserve their historical policy.
+  default_dim_policy = Dict{String,Dict{String,Any}}(
+    key => Dict(
+      "accept_params" => Bool(contract["server_default_accept_params"]),
+      "fixed_value" => contract["server_default_fixed_value"],
+    )
+    for (key, contract) in _POLYPHONIC_DIMENSION_CONTRACT
+  )
+  for key in managed_dims
+    d = default_dim_policy[key]
+    dim_accept[key] = _parse_bool(get(d, "accept_params", true), true)
+    dim_fixed[key] = _normalize_fixed_value_for_dim(key, get(d, "fixed_value", 0.0))
+    dim_fixed_source[key] = "manual_input"
+  end
+
+  # Optional request-time override:
+  # generate_polyphonic.dimension_policy = {
+  #   vol: { accept_params: false, fixed_value: 1.0 }, cr: {...}, den: {...}, ...
+  # }
+  # generate_polyphonic.default_dim_policy also works as an alias.
+  raw_dim_policy_src = get(gp, "dimension_policy", get(gp, "default_dim_policy", nothing))
+  raw_dim_policy = _to_string_dict(raw_dim_policy_src)
+  for (raw_key, raw_val) in raw_dim_policy
+    key = _canonical_dim_key(raw_key)
+    key === nothing && continue
+
+    if raw_val isa AbstractDict
+      p = _to_string_dict(raw_val)
+      accept_src =
+        haskey(p, "accept_params") ? p["accept_params"] :
+        haskey(p, "receive_params") ? p["receive_params"] :
+        haskey(p, "enabled") ? p["enabled"] :
+        haskey(p, "use_user_params") ? p["use_user_params"] : nothing
+      source_src =
+        haskey(p, "fixed_value_source") ? p["fixed_value_source"] :
+        haskey(p, "fixed_source") ? p["fixed_source"] :
+        haskey(p, "value_source") ? p["value_source"] : nothing
+      fixed_src =
+        haskey(p, "fixed_value") ? p["fixed_value"] :
+        haskey(p, "fallback_value") ? p["fallback_value"] :
+        haskey(p, "value") ? p["value"] : nothing
+
+      if accept_src !== nothing
+        dim_accept[key] = _parse_bool(accept_src, dim_accept[key])
+      end
+      if source_src !== nothing
+        dim_fixed_source[key] = _normalize_fixed_value_source(source_src)
+      end
+      if fixed_src !== nothing
+        dim_fixed[key] = _normalize_fixed_value_for_dim(key, fixed_src)
+      end
+    elseif raw_val isa Bool
+      dim_accept[key] = raw_val
+    elseif raw_val !== nothing
+      dim_fixed[key] = _normalize_fixed_value_for_dim(key, raw_val)
+    end
+  end
+
+  required = String[key for key in managed_dims if dim_accept[key]]
+  clustered_tie_enabled && push!(required,"tie")
+  Config.voicevox_enabled() && any(x->_parse_int(x)>0,get(gp,"voice_stream_counts",Int[])) && push!(required,"voice_token")
+  profiles = validate_profiles(gp,length(stream_counts),required)
+
+  return (;dim_accept,dim_fixed,dim_fixed_source,clustered_tie_enabled,profiles)
+end
+
 function generate_polyphonic_params(gp)
   t0 = time()
 
@@ -742,7 +849,8 @@ function generate_polyphonic_params(gp)
   # Params
   # ----------------------------------------------------------
   stream_counts = copy(validated_request.stream_counts)
-  profiles = validate_profiles(gp,length(stream_counts))
+  (;dim_accept,dim_fixed,dim_fixed_source,clustered_tie_enabled,profiles) = generation_policy(gp,stream_counts)
+
 
   voice_counts_present = Config.voicevox_enabled() && haskey(gp, "voice_stream_counts")
   voice_stream_counts = Int[]
@@ -866,17 +974,6 @@ function generate_polyphonic_params(gp)
     return out
   end
 
-  tie_cluster_param_keys = (
-    "tie_global_complexity_target",
-    "tie_stream_complexity_center",
-    "tie_stream_complexity_span",
-    "tie_concordance",
-    "tie_value_target",
-    "tie_value_radius",
-    "tie_rate_target", # backward-compatible alias for tie_value_target
-  )
-  clustered_tie_enabled = any(haskey(gp, key) for key in tie_cluster_param_keys)
-
   # Legacy requests retain deterministic center±spread/2 distribution. New
   # Canonical tie parameters opt into clustered three-level generation.
   tie_center_raw = get(gp, "tie_center", nothing)
@@ -924,92 +1021,6 @@ function generate_polyphonic_params(gp)
   BAND_WIDTH  = max(float(BAND_LOW_MAX - BAND_LOW_MIN), 1.0)
   CHORD_RANGE_MIN = Config.CHORD_RANGE_VALUE_MIN
   CHORD_RANGE_MAX = Config.CHORD_RANGE_VALUE_MAX
-
-  function _canonical_dim_key(raw_key)::Union{Nothing,String}
-    s = lowercase(strip(string(raw_key)))
-    return haskey(_POLYPHONIC_DIMENSION_CONTRACT, s) ? s : nothing
-  end
-
-  function _normalize_fixed_value_for_dim(key::String, raw)
-    contract = get(_POLYPHONIC_DIMENSION_CONTRACT, key, nothing)
-    contract === nothing && return _parse_float(raw)
-    min_value = float(contract["min"])
-    max_value = float(contract["max"])
-    if Bool(contract["is_int"])
-      return float(clamp(_parse_int(raw), Int(round(min_value)), Int(round(max_value))))
-    end
-    return clamp(_parse_float(raw), min_value, max_value)
-  end
-
-  managed_dims = collect(keys(_POLYPHONIC_DIMENSION_CONTRACT))
-  dim_accept = Dict{String,Bool}()
-  dim_fixed = Dict{String,Float64}()
-  dim_fixed_source = Dict{String,String}()
-
-  function _normalize_fixed_value_source(raw)::String
-    s = lowercase(strip(string(raw)))
-    s in ("initial_context_last_step", "initial_context", "context_last_step", "last_step", "last-step") && return "initial_context_last_step"
-    return "manual_input"
-  end
-
-  # Internal defaults and UI metadata share one JSON contract. UI defaults
-  # remain separate fields so server-only requests preserve their historical policy.
-  default_dim_policy = Dict{String,Dict{String,Any}}(
-    key => Dict(
-      "accept_params" => Bool(contract["server_default_accept_params"]),
-      "fixed_value" => contract["server_default_fixed_value"],
-    )
-    for (key, contract) in _POLYPHONIC_DIMENSION_CONTRACT
-  )
-  for key in managed_dims
-    d = default_dim_policy[key]
-    dim_accept[key] = _parse_bool(get(d, "accept_params", true), true)
-    dim_fixed[key] = _normalize_fixed_value_for_dim(key, get(d, "fixed_value", 0.0))
-    dim_fixed_source[key] = "manual_input"
-  end
-
-  # Optional request-time override:
-  # generate_polyphonic.dimension_policy = {
-  #   vol: { accept_params: false, fixed_value: 1.0 }, cr: {...}, den: {...}, ...
-  # }
-  # generate_polyphonic.default_dim_policy also works as an alias.
-  raw_dim_policy_src = get(gp, "dimension_policy", get(gp, "default_dim_policy", nothing))
-  raw_dim_policy = _to_string_dict(raw_dim_policy_src)
-  for (raw_key, raw_val) in raw_dim_policy
-    key = _canonical_dim_key(raw_key)
-    key === nothing && continue
-
-    if raw_val isa AbstractDict
-      p = _to_string_dict(raw_val)
-      accept_src =
-        haskey(p, "accept_params") ? p["accept_params"] :
-        haskey(p, "receive_params") ? p["receive_params"] :
-        haskey(p, "enabled") ? p["enabled"] :
-        haskey(p, "use_user_params") ? p["use_user_params"] : nothing
-      source_src =
-        haskey(p, "fixed_value_source") ? p["fixed_value_source"] :
-        haskey(p, "fixed_source") ? p["fixed_source"] :
-        haskey(p, "value_source") ? p["value_source"] : nothing
-      fixed_src =
-        haskey(p, "fixed_value") ? p["fixed_value"] :
-        haskey(p, "fallback_value") ? p["fallback_value"] :
-        haskey(p, "value") ? p["value"] : nothing
-
-      if accept_src !== nothing
-        dim_accept[key] = _parse_bool(accept_src, dim_accept[key])
-      end
-      if source_src !== nothing
-        dim_fixed_source[key] = _normalize_fixed_value_source(source_src)
-      end
-      if fixed_src !== nothing
-        dim_fixed[key] = _normalize_fixed_value_for_dim(key, fixed_src)
-      end
-    elseif raw_val isa Bool
-      dim_accept[key] = raw_val
-    elseif raw_val !== nothing
-      dim_fixed[key] = _normalize_fixed_value_for_dim(key, raw_val)
-    end
-  end
 
   function _anchor_from_stream(st::Vector{Any})::Int
     if length(st) >= note_abs_idx && st[note_abs_idx] isa AbstractVector
@@ -3038,11 +3049,9 @@ end
             profile_offset(key)))
         end
       end
-      c = profile["mode"]=="surprise" ? nothing : Float64[
-        _parse_float(array_param_alias(gp,i-1,"$(key)_global_complexity_target","$(key)_global"))
-        for i in eachindex(stream_counts)]
-      st = profile["mode"]=="complexity" ? nothing : profile["global"]
-      axes = profile_series(rows,profile_width(key),recencies)
+      c = profile.complexity[1]
+      st = profile.surprise["global"]
+      axes = profile_series(rows,profile_width(key),recencies;threshold=merge_threshold_ratio)
       comparisons[key] = profile_comparison(axes,base_step_index,c,st)
     end
     response["profileComparison"] = comparisons

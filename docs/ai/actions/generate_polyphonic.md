@@ -1,12 +1,10 @@
 # 複数の声部を一歩ずつ作曲する（generate_polyphonic）
 
-## Complexity と Surprise の個別指定
+## Complexity と Surprise
 
-generate_polyphonic.profiles は任意。例は {"area":{"mode":"both","global":[0,0.2],"center":[0,0.2],"span":[0,0]}}。キーは次元契約の10種、tie、voice_token。各 mode は complexity / surprise / both。後二者は全3配列を stream_counts と同長、各値 0..1 で渡す。complexity の目標は既存フィールド。省略した次元は従来の評価。旧 tie_center 形式は新しい tie 曲線に切り替えてから使う。
+generate_polyphonic の有効な各次元に既存の Complexity 3配列と profiles[key] の global、center、span が必要。各配列は stream_counts と同じ長さで数値0〜1。mode は both または省略。AREA は area_global / area_center / area_spread、他は *_global_complexity_target / *_stream_complexity_center / *_stream_complexity_span。generation_policy と validate_profiles を直接生成と Actions 送信の両方で使う。
 
-[共通の計算方法](../domains/metrics.md)
-
-新方式の結果は profileComparison に全体の目標、出力から再計算した値、平均絶対誤差（MAE）、有効件数を保存する。声部別の曲線と voice_token はこの集計には含めない。AREA は最終音の帯域で測り直す。
+多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 
 ## 従来の処理と共通仕様
 
@@ -67,6 +65,7 @@ generate_polyphonic.profiles は任意。例は {"area":{"mode":"both","global":
     "dissonance_target": [
       0.3
     ],
+    "profiles": {"vol": {"mode":"both","global":[0],"center":[0],"span":[0]}},
     "vol_global_complexity_target": [
       0.5
     ],
