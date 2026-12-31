@@ -58,28 +58,8 @@
 
 \begin{figure}[!ht]
 \centering
-\begin{tikzpicture}[x=0.64cm,y=0.102cm,font=\scriptsize]
-\foreach \row/\off in {0/0,1/10}{
-\begin{scope}[yshift=-\row*3.05cm]
-\foreach \y in {0,2,4,6,8}{\draw (0.1,\y)--(12.05,\y);}
-\foreach \x/\y/\m in {1/-2/60,2/0/64,3/2/67,4/5/72,5/-5/55,6/-2/60,7/0/64,8/2/67,9/9/79,10/-5/55}{
-\ifnum\y<0 \draw (\x-.34,-2)--(\x+.34,-2);\fi
-\ifnum\y<-3 \draw (\x-.34,-4)--(\x+.34,-4);\fi
-\fill[shift={(\x,\y)},rotate=17] (0,0) ellipse (2.55pt and 1.65pt);
-\ifnum\y>4 \draw (\x-.13,\y)--(\x-.13,\y-5);\else\draw (\x+.13,\y)--(\x+.13,\y+5);\fi
-\node at (\x,13){\the\numexpr\x+\off\relax};
-\node at (\x,-9){\m};}
-\foreach \x in {2,7}{\draw[thick] (\x-.35,-12)--(\x+1.35,-12);}
-\end{scope}}
-\foreach \x/\y/\m in {11/0/64,12/2/67}{
-\begin{scope}[yshift=-3.05cm]
-\fill[shift={(\x,\y)},rotate=17] (0,0) ellipse (2.55pt and 1.65pt);
-\draw (\x+.13,\y)--(\x+.13,\y+5);
-\node at (\x,13){\the\numexpr\x+10\relax};\node at (\x,-9){\m};
-\end{scope}}
-\draw[thick,yshift=-3.05cm] (10.65,-12)--(12.35,-12);
-\end{tikzpicture}
-\capx{説明用の22音（ト音記号の音域）。上段の数字は音の位置、下段はMIDI音高。下線は「ミ・ソ」。55は区切りに置いた低いソである。}{An illustrative treble staff. Numbers above give positions and those below give MIDI pitches. Underlines mark E4--G4. Pitch 55 separates the phrases.}\label{score}
+\includegraphics[width=.985\linewidth]{hierarchy-score.pdf}
+\capx{説明用の22音。五線の上に出現順、下にMIDI音高を示す。下線は「ミ・ソ」の5か所を示す。低いソ（55）は区切りに置いた。音価は一律で、分析には音高と順序のみを用いる。}{The 22-note example. Numbers above the staff give positions and those below give MIDI pitches. Lines mark the five E4--G4 pairs. G3 (55) separates phrases. Equal note values indicate order only.}\label{score}
 \end{figure}
 \bi{ここで「ミ・ソ」の位置を調べる。共通部分の開始位置に1を足せば、2、7、12、17番目の4か所が分かる。しかし21番目の「ミ・ソ」の直前は低いソで、そこには「ド・ミ・ソ」がない。この5回目を数えるには、長い音型の先頭以外から始まる反復も調べる必要がある。}
 {Adding one to the opening positions gives four starts of E4--G4, namely 2, 7, 12 and 17. The fifth starts at 21. It follows G3, so there is no C4--E4--G4 there. An index restricted to occurrences of the opening cannot supply this last position. The analyst needs a second search beginning inside the phrase.}

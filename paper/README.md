@@ -8,6 +8,8 @@
 
     latexmk -xelatex hierarchy.tex hierarchy-ja.tex
 
+図1は [LilyPond の譜面ソース](hierarchy-score.ly) から生成した[ベクター譜例](hierarchy-score.pdf)を使用する。譜例を変更する場合のみ、上記のビルド前に paper ディレクトリで `lilypond hierarchy-score.ly` を実行する（2.25.12 で確認）。
+
 ### 実験の再現
 
 - 第6～7節の階層検索は [再現手順](benchmark/hierarchy/README.md) と [集計結果](results/hierarchy/) を参照。手動の GitHub Actions は **Motif hierarchy queries**。
