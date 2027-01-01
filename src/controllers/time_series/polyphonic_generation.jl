@@ -3051,7 +3051,7 @@ end
       end
       c = profile.complexity[1]
       st = profile.surprise["global"]
-      axes = profile_series(rows,profile_width(key),recencies;threshold=merge_threshold_ratio)
+      axes = profile_series(rows,profile_width(key),recencies;dimension=key,threshold=merge_threshold_ratio)
       comparisons[key] = profile_comparison(axes,base_step_index,c,st)
     end
     response["profileComparison"] = comparisons

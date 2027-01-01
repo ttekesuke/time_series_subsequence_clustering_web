@@ -1,4 +1,4 @@
-# G75. Occurrences share the mass at their end position across all lengths.
+# C4. Occurrences share the mass at their end position across all lengths.
 # Cache only within a request: the keys include the recency and merge tolerance.
 function profile_manager(width, threshold; low=0.)
   PolyphonicClusterManager.Manager(ProfileRow[],threshold,2,false;
@@ -17,7 +17,27 @@ function gap_complexity(js, threshold, r, cache)
   end
 end
 
-function profile_dispersion(m,width,r,cache)
+# Global rows may omit a voice. Match the sorted slots before comparing
+# representatives, so that a rest never shifts the remaining voices left.
+function representative_distance(a,b,width,lo,offset)
+  offset == 0 && return profile_distance(a,b,width)
+  i = j = 1
+  count = 0
+  dist = 0.
+  while i<=length(a) && j<=length(b)
+    x = floor(Int,(a[i]-lo)/offset)
+    y = floor(Int,(b[j]-lo)/offset)
+    dist += x==y ? min(abs(a[i]-b[j])/width,1.) : 1.
+    i += x<=y
+    j += y<=x
+    count += 1
+  end
+  unmatched = length(a)-i+1 + length(b)-j+1
+  return (dist+unmatched)/max(count+unmatched,1)
+end
+
+function profile_dispersion(m,width,r,cache,key=nothing)
+  lo,offset = key===nothing ? (0.,0.) : music_grid(key)[1:2]
   n = length(m.data)
   levels = PolyphonicClusterManager.collect_clusters_each(m)
   mult = zeros(Int,n)
@@ -31,7 +51,7 @@ function profile_dispersion(m,width,r,cache)
     ss = sw = sq = cost = 0.
     # Scalar fast path is the weighted all-pairs identity. With changing
     # polyphony, compare the representative sets explicitly, including rests.
-    scalar = all(v -> all(row -> length(row)==1, PolyphonicClusterManager._cluster_as_view(v)),values(group))
+    scalar = all(v -> all(row -> length(row)==1 && (offset==0 || row[1]<lo+offset), PolyphonicClusterManager._cluster_as_view(v)),values(group))
     mu = zeros(k)
     seen = Tuple{Float64,Vector{ProfileRow}}[]
     for id in sort!(collect(keys(group)))
@@ -57,7 +77,7 @@ function profile_dispersion(m,width,r,cache)
         end
       else
         for (p,other) in seen
-          sq += p*q*sum(profile_distance(rep[j],other[j],width)^2 for j in 1:k)
+          sq += p*q*sum(representative_distance(rep[j],other[j],width,lo,offset)^2 for j in 1:k)
         end
         push!(seen,(q,collect(rep)))
       end
@@ -73,11 +93,92 @@ function profile_dispersion(m,width,r,cache)
   return den == 0 ? (0.,0.) : (z/den,timing/den)
 end
 
-function g75(m,width,r,cache)
+# Effective number of occupied values, normalized to [0,1]. Keep the
+# single-series calculation identical to the integer C4 experiment.
+function effective_diversity(bins, intervals)
+  length(bins) <= 1 && return 0.
+  total = sum(values(bins))
+  total > 0 || return 0.
+  h = sum(-(q/total)*log(q/total) for q in values(bins) if q>0)
+  return clamp(expm1(h)/intervals,0.,1.)
+end
+
+function integer_diversity(data,width,r)
+  n = length(data)
+  bins = Dict{Float64,Float64}()
+  decay = n^(1-r)
+  for (j,row) in enumerate(data)
+    isempty(row) && continue
+    bins[row[1]] = get(bins,row[1],0.) + exp(-(n-j)*r/decay)
+  end
+  return effective_diversity(bins,width)
+end
+
+# (lowest value, distance between stable stream slots, grid intervals).
+# Note and tie global rows are scalar summaries. Embeddings already have
+# one coordinate per column. All other global rows carry stable slot offsets.
+function music_grid(key)
+  if key == "area"
+    lo = Config.area_band_low_min()
+    return (Float64(lo),profile_offset(key),div(Config.area_band_low_max()-lo,Config.AREA_BAND_SIZE))
+  elseif key == "note"
+    return (Float64(Config.abs_pitch_min()),0.,Config.abs_pitch_max()-Config.abs_pitch_min())
+  elseif key == "chord_range"
+    return (0.,profile_offset(key),length(Config.CHORD_RANGE_SEARCH_RANGE)-1)
+  elseif key == "tie"
+    return (0.,0.,length(Config.TIE_STEPS)-1)
+  end
+  return (0.,key=="voice_token" ? 0. : profile_offset(key),length(Config.FLOAT_STEPS)-1)
+end
+
+# Quantize only the histogram. Clustering, prediction and representative
+# distances use the original observations. Pool lane scores by active mass,
+# never mix a high constant voice with a low constant voice in one histogram.
+function music_diversity(data,key,r)
+  lo,offset,intervals = music_grid(key)
+  scale = key=="area" ? 1/Config.AREA_BAND_SIZE :
+          key in ("note","chord_range") ? 1. : Float64(intervals)
+  n = length(data)
+  decay = n^(1-r)
+  lanes = Dict{Int,Vector{Float64}}()
+  total = 0.
+  for (j,row) in enumerate(data)
+    w = exp(-(n-j)*r/decay)
+    total += w
+    for (col,x) in enumerate(row)
+      slot = offset==0 ? col-1 : max(0,floor(Int,(x-lo)/offset))
+      value = x-lo-slot*offset
+      bin = clamp(round(Int,value*scale),0,intervals)+1
+      counts = get!(lanes,slot) do
+        zeros(intervals+2)
+      end
+      counts[bin] += w
+    end
+  end
+  score = mass = 0.
+  for counts in values(lanes)
+    active = sum(counts)
+    active > 0 || continue
+    # A missing slot is a rest, distinct from a sounding zero.
+    rest = total-active
+    has_rest = rest > eps(total)*n
+    has_rest && (counts[end] = rest)
+    score += active*effective_diversity(counts,intervals+has_rest)
+    mass += active
+  end
+  return (mass>0 ? score/mass : 0., intervals)
+end
+
+function c4(m,width,r,cache,key=nothing)
   length(m.data)<2 && return 0.
-  d,a = profile_dispersion(m,width,r,cache)
-  t = sqrt(2.)
-  return clamp(t*d+(1-t*d)*t*a,0.,1.)
+  d,a = profile_dispersion(m,width,r,cache,key)
+  diversity,intervals = key===nothing ?
+    (integer_diversity(m.data,width,r),width) : music_diversity(m.data,key,r)
+  # Twice the standard deviation of a uniform grid on [0,1].
+  uniform = sqrt((intervals+2)/(3*intervals))
+  spread = min(1.,sqrt(2.)*d/uniform)
+  structure = clamp(spread+(1-spread)*sqrt(2.)*a,0.,1.)
+  return sqrt(structure*diversity)
 end
 
 # One vote per matching historical endpoint and length, latest endpoint wins ties.
@@ -168,18 +269,18 @@ function scalar_prediction!(state,m,lo,hi,u=nothing)
 end
 
 # Trial writes are rolled back even if scoring throws.
-function trial_complexity(m,row,width,r,cache)
+function trial_complexity(m,row,width,r,cache,key=nothing)
   if length(m.data)<2
     branch = deepcopy(m)
     PolyphonicClusterManager.add_data_point_permanently!(branch,row)
-    return g75(branch,width,r,cache)
+    return c4(branch,width,r,cache,key)
   end
   oldwidth = m.value_width
   PolyphonicClusterManager.start_transaction!(m)
   try
     PolyphonicClusterManager.reset_updated_ids_for_simulation!(m)
     PolyphonicClusterManager.add_data_point_permanently!(m,row)
-    return g75(m,width,r,cache)
+    return c4(m,width,r,cache,key)
   finally
     PolyphonicClusterManager.rollback!(m)
     m.value_width = oldwidth
@@ -198,7 +299,7 @@ function boundary_loss(m,state,u,i,lastzero,C,R,lo,hi,cache)
     end
     scalar_prediction!(st,branch,lo,hi,u)
     PolyphonicClusterManager.add_data_point_permanently!(branch,Float64[u])
-    loss += abs(g75(branch,max(hi-lo,1),R[j],cache)-C[j])
+    loss += abs(c4(branch,max(hi-lo,1),R[j],cache)-C[j])
   end
   return loss
 end
@@ -217,7 +318,7 @@ function generate_paired!(m,seed,C,S,R,lo,hi)
     details = profile_score(ctx,row)
     PolyphonicClusterManager.add_data_point_permanently!(m,row)
     for key in PROFILE_KEYS
-      val = key=="combined" ? g75(m,width,r,cache) :
+      val = key=="combined" ? c4(m,width,r,cache) :
             key=="surprise" ? (isnothing(pred) ? nothing : Float64(pred!=u)) :
             getproperty(details,Symbol(key))
       push!(profile[key],val)

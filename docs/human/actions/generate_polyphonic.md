@@ -6,6 +6,8 @@ MusicGenerate の SET PARAMS で「Night Drive · 3:00 · 4 parts」を押すと
 
 ## Complexity と Surprise
 
+C4 は声部ごとの変化と全体の動きを採点する。一定の低音と一定の高音を重ねたとき、音域の差だけで多様と判定しない。音色などの細かい値の扱いは[指標の計算](../domains/metrics.md)を参照。
+
 MusicGenerate ではタブ2で Complexity、タブ3で対応する Surprise を指定する。対象はクラスタ生成する次元だけで、各次元の全体目標、声部の中心、幅を入力する。AREA は音の選択にも使う。固定値、直接入力の BPM、声部数、不協和度、音域制約などには新しい曲線を足さない。
 
 多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。

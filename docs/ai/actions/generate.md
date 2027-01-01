@@ -2,6 +2,8 @@
 
 ## Complexity と Surprise
 
+generate_paired! は候補、Surprise 0 への移行時の仮評価、確定後の profile.combined を同じ c4 で採点する。整数の候補数は range_max − range_min + 1。入力形式は変わらない。
+
 generate.complexity_transition と surprise_transition は同数・非空の CSV で各値は0〜1。profile_mode は省略または both。欠落、空セル、範囲外、片方だけのモードは invalid_profile。scalar_actions.jl から target_engine.jl の generate_paired! を呼ぶ。
 
 単一数列では予測外れの過不足を繰り越し、指定0では予測を優先する。直後に0が続き、今回予測を外す場合は、各候補から0の区間末まで予測を仮に続ける。指定 Complexity との絶対差の合計が最小になる現在の1音だけを確定する。

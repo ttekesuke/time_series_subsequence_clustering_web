@@ -2,6 +2,8 @@
 
 ## Complexity と Surprise
 
+music_profiles は声部別と全体の profile_series に dimension を渡す。combined は C4。音高とタイの全体値は従来の集約値、他は安定した声部スロットで符号化した行を使う。
+
 analyse_music.profile_recency を0〜1で指定すると music_profiles が各時点の確定済み入力だけを使って profile.global と profile.streams を作る。merge_threshold_ratio も渡す。生成目標や仮評価を読み込まない。
 
 ## 従来の処理と共通仕様

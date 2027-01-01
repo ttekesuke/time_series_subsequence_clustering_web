@@ -114,7 +114,7 @@ function profile_score(ctx, row)
   return (; combined, surprise, confidence=ctx.confidence, diversity, shape, mass, occurrence)
 end
 
-function profile_series(data,width,recency; threshold=Config.DEFAULT_POLYPHONIC_MERGE_THRESHOLD_RATIO,check=()->nothing)
+function profile_series(data,width,recency; dimension=nothing, threshold=Config.DEFAULT_POLYPHONIC_MERGE_THRESHOLD_RATIO,check=()->nothing)
   axes = Dict{String,Any}(key=>Union{Nothing,Float64}[] for key in PROFILE_KEYS)
   axes["exactLength"] = Int[]
   m = profile_manager(width,threshold)
@@ -128,7 +128,7 @@ function profile_series(data,width,recency; threshold=Config.DEFAULT_POLYPHONIC_
     pred = cluster_prediction(m,width)
     PolyphonicClusterManager.add_data_point_permanently!(m,data[i])
     for key in PROFILE_KEYS
-      v = key=="combined" ? g75(m,width,r,cache) :
+      v = key=="combined" ? c4(m,width,r,cache,dimension) :
           key=="surprise" ? (isnothing(pred) ? nothing : Float64(pred!=data[i])) :
           getproperty(details,Symbol(key))
       push!(axes[key],v)
@@ -192,7 +192,7 @@ function profile_context(manager::PolyphonicClusterManager.Manager,key)
     push!(missed,isnothing(pred) ? nothing : Float64(pred!=row))
     PolyphonicClusterManager.add_data_point_permanently!(m,row)
   end
-  return (;m,width,missed,pred=cluster_prediction(m,width),r=manager.recency,
+  return (;m,width,key,missed,pred=cluster_prediction(m,width),r=manager.recency,
     cache=Dict{Tuple{Vector{Int},Float64,Float64},Float64}(),costs=Dict{Tuple{Int,ProfileRow},Float64}())
 end
 
@@ -207,7 +207,7 @@ end
 function music_cost(ctx,row,target,control,slot)
   i = control.i
   s = slot==0 ? control.g : control.streams[slot]
-  c = trial_complexity(ctx.m,row,ctx.width,ctx.r,ctx.cache)
+  c = trial_complexity(ctx.m,row,ctx.width,ctx.r,ctx.cache,ctx.key)
   loss = abs(c-target)
   ctx.pred===nothing && return loss
   miss = Float64(ctx.pred!=row)
@@ -237,7 +237,7 @@ function music_cost(ctx,row,target,control,slot)
       pred = cluster_prediction(branch,ctx.width)
       pred===nothing && break
       PolyphonicClusterManager.add_data_point_permanently!(branch,pred)
-      loss += abs(g75(branch,ctx.width,ctx.r,ctx.cache)-lane_target(control,slot,j,false))
+      loss += abs(c4(branch,ctx.width,ctx.r,ctx.cache,ctx.key)-lane_target(control,slot,j,false))
       count += 1
     end
     loss /= count

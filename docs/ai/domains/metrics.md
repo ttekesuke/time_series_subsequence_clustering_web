@@ -2,7 +2,11 @@
 
 ## Complexity と Surprise
 
-target_engine.jl の g75 は終端を共有する各長さに重みを配分し、代表列の全組距離と出現頻度の補正を使う。出現位置の差もクラスタ化する。Recency は入力を用いる。scalar_prediction! はクラスタ後続、音程、反復変化を過去の符号長で選択する。
+target_engine.jl の c4 は profile_dispersion の距離 d と出現間隔 a を使う。候補段階数を N とし、U=√((N+1)/(3(N−1)))、L=min(1,√2 d/U)、D=clamp(L+(1−L)√2 a,0,1)。Recency 重み exp(−(n−j)r/n^(1−r)) の分布の自然対数エントロピー h から E=expm1(h)/(N−1) を計算し、combined=√(DE)。単一値は0。
+
+music_grid は NOTE に MIDI 範囲、AREA に音域バンド、chord_range に探索範囲、tie に TIE_STEPS、単位区間に FLOAT_STEPS を使う。music_diversity は各声部または埋め込みの各座標で E を計算し、有効な重みの合計で加重平均する。休符がある列のみ追加の1カテゴリを持つ。集計用の丸めは元データを変更しない。representative_distance は疎な行をスロットで照合する。
+
+target_engine.jl の profile_dispersion は終端を共有する各長さに重みを配分し、代表列の全組距離と出現頻度の補正を使う。出現位置の差もクラスタ化する。Recency は入力を用いる。scalar_prediction! はクラスタ後続、音程、反復変化を過去の符号長で選択する。
 
 多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 

@@ -67,7 +67,7 @@ end
     report(name,axes,length(seed),c,s)
     name=="repeat" && @test out == repeat([0,4,6],12)
   end
-  for count in (1,2)
+  for count in (1,2,4)
     gp = fixture()
     k = 12
     c = collect(range(0.,1.;length=k))
@@ -90,7 +90,7 @@ end
     ids = result["streamIds"][1]
     @test length(data)==k+2
     @test all(==(ids),result["streamIds"])
-    for (key,col) in (("vol",2),("brightness",3),("density",10),("tie",11),("note",1))
+    for (key,col) in (("vol",2),("brightness",3),("noise",4),("harmonicity",5),("attack",6),("decay_sustain",7),("release",8),("chord_range",9),("density",10),("tie",11),("note",1))
       streams = Dict(string(id)=>[col==1 ? sort(row[j][col])[cld(length(row[j][col]),2)] :
         row[j][col] for row in data] for (j,id) in enumerate(ids))
       global_values = [col==1 ? sort([x[i] for x in values(streams)])[cld(count,2)] :
@@ -177,7 +177,25 @@ end
 
 @testset "Surprise zero boundary" begin
   notes,axes = scalar(repeat([0,4,6],4),fill(0.4,144),vcat(ones(72),zeros(72)),0.75)
-  @test notes[72]==8
+  @test notes[72]==1
   @test all(==(0.),axes["surprise"][85:end])
-  @test sum(abs.(axes["combined"][85:end].-0.4))/72 ≈ 0.011498570064670758 atol=1e-9
+  @test sum(abs.(axes["combined"][85:end].-0.4))/72 ≈ 0.008213475424044417 atol=1e-9
+end
+
+@testset "C4 effective diversity and sparse voices" begin
+  @test TC.integer_diversity([[float(x)] for x in 0:11],11,0.) ≈ 1.
+  @test TC.integer_diversity([[0.],[11.]],11,0.) ≈ 1/11
+  @test TC.representative_distance([0.,2.,4.],[0.,4.],1.,0.,2.) ≈ 1/3
+  @test TC.music_diversity([[0.,3.],[0.,3.]],"brightness",0.)[1] == 0
+  @test TC.music_diversity([[0.2],[0.2+eps()]],"brightness",0.)[1] == 0
+  @test TC.music_diversity([[0.],[1.]],"tie",0.)[1] ≈ .5
+  @test TC.music_diversity([[0.,1.],[1.,0.]],"voice_token",0.)[1] ≈ .1
+  @test TC.music_diversity([Float64[],Float64[]],"area",.5)[1] == 0
+  @test TC.music_diversity([[36.],Float64[],[36.]],"area",.5)[1] > 0
+  rows = [[x,2.0 + (1-x)] for x in 0.:.1:1.]
+  @test TC.music_diversity(rows,"brightness",0.)[1] ≈ 1.
+  data = [[.1,2.5,4.8],[.1,4.8],Float64[],[2.5],[.8,2.1,4.2]]
+  replay = TC.profile_series(data,1.,.5;dimension="brightness")
+  @test all(x->isfinite(x) && 0<=x<=1,replay["combined"])
+  @test replay["combined"][1:4] == TC.profile_series(data[1:4],1.,.5;dimension="brightness")["combined"]
 end
