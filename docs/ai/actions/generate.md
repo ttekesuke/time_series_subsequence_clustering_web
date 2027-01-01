@@ -6,6 +6,10 @@ generate_paired! は候補、Surprise 0 への移行時の仮評価、確定後�
 
 generate.complexity_transition と surprise_transition は同数・非空の CSV で各値は0〜1。profile_mode は省略または both。欠落、空セル、範囲外、片方だけのモードは invalid_profile。scalar_actions.jl から target_engine.jl の generate_paired! を呼ぶ。
 
+target_engine.jl の scalar_choice は F=Complexity×Surprise を使う。有効な予測があり両目標が前回から上昇するステップでは、累積の予測外れ不足が今回分を含め0.5以上なら予測を外す。予測値からの半径は max(1, round(音域幅×F))。半径1なら直前から予測値への動きを同じ向きに1段延長できる場合に優先する。F=1 では予測値以外の全域から選ぶ。どちらの経路も候補別の音高頻度を参照しない。
+
+通常経路では従来の採点で外すことが決まった場合、Surprise 予算の超過量が同じ外れ候補のうち、最小 C4 誤差から誤差幅×F² 以内を許す。variation_pick は初期列と位置の hash で復元抽出する。同一 Julia 環境で再現可能。確定時は全経路で C4 と Surprise を再計算する。
+
 単一数列では予測外れの過不足を繰り越し、指定0では予測を優先する。直後に0が続き、今回予測を外す場合は、各候補から0の区間末まで予測を仮に続ける。指定 Complexity との絶対差の合計が最小になる現在の1音だけを確定する。
 
 ## 従来の処理と共通仕様
@@ -21,7 +25,7 @@ generate.complexity_transition と surprise_transition は同数・非空の CSV
 ## 実行順
 
 1. 初期列を固定レンジで順にクラスタ化する。
-2. 各位置で予測し、必要な候補を仮追加して2指標を採点する。
+2. 各位置で予測し、上昇中と最大値の規則、または候補の仮追加による採点で次の値を選ぶ。
 3. 選んだ1音だけを確定し、予測履歴を更新する。
 
 ## 要求の形

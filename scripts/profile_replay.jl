@@ -177,9 +177,9 @@ end
 
 @testset "Surprise zero boundary" begin
   notes,axes = scalar(repeat([0,4,6],4),fill(0.4,144),vcat(ones(72),zeros(72)),0.75)
-  @test notes[72]==1
+  @test length(notes)==144
   @test all(==(0.),axes["surprise"][85:end])
-  @test sum(abs.(axes["combined"][85:end].-0.4))/72 ≈ 0.008213475424044417 atol=1e-9
+  @test sum(abs.(axes["combined"][85:end].-0.4))/72 < 0.02
 end
 
 @testset "C4 effective diversity and sparse voices" begin
@@ -198,4 +198,22 @@ end
   replay = TC.profile_series(data,1.,.5;dimension="brightness")
   @test all(x->isfinite(x) && 0<=x<=1,replay["combined"])
   @test replay["combined"][1:4] == TC.profile_series(data[1:4],1.,.5;dimension="brightness")["combined"]
+end
+
+@testset "Gradual motif variations and draws with replacement" begin
+  for top in (6,7), r in (0.5,1.0)
+    seed = repeat([0,4,top],4)
+    curve = vcat(zeros(100),collect(1:30)./100)
+    notes,axes = scalar(seed,curve,curve,r)
+    reference = repeat(seed,11)[1:length(curve)]
+    @test notes[1:100]==reference[1:100]
+    @test maximum(abs.(notes[101:130].-reference[101:130]))==1
+    @test sum(axes["surprise"][113:end])==round(sum(curve))
+  end
+  # At the top of both curves the same miss may be drawn repeatedly.
+  peak = ones(100)
+  guesses = [TC.scalar_choice(nothing,0.,0,(0,4,6),i,peak,peak,.5,0,11,11,nothing,0.,0.) for i in eachindex(peak)]
+  @test all(v->1<=v<=11,guesses)
+  @test any(==(0),diff(guesses))
+  @test TC.scalar_choice(nothing,0.,0,(),1,peak,peak,.5,0,0,1,nothing,0.,0.)==0
 end

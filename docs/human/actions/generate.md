@@ -6,6 +6,10 @@ Complexity は C4 で採点する。音域の両端だけを行き来するよ�
 
 ClusteringGenerate は Complexity と Surprise の2行を同じステップ数で編集する。どちらも必要。0,4,6 を反復させる場合は初期値に反復を入れ、Surprise を0にする。最初から予測を守ると Complexity を変える自由は限られる。
 
+Complexity と Surprise が前のステップから両方上がる間は、予測を外す回数を累計の目標に合わせる。外すときは予測値の近くから始め、両方の目標が上がるにつれて変化の幅を広げる。両方が1なら、予測値以外の音を何度でも選べる。曲の全音を使い切る必要はない。初期列とステップが同じなら抽選位置も再現できる。
+
+それ以外では C4 の誤差と Surprise の過不足を使う。予測を外すときは目標が高いほど近い得点の候補も許す。実測 C4 はすべての区間で Recency を含めて計算する。
+
 単一数列では予測外れの過不足を繰り越し、指定0では予測を優先する。直後に0が続き、今回予測を外す場合は、各候補から0の区間末まで予測を仮に続ける。指定 Complexity との絶対差の合計が最小になる現在の1音だけを確定する。
 
 ## 従来の処理と共通仕様
@@ -15,7 +19,7 @@ ClusteringGenerate は Complexity と Surprise の2行を同じステップ数�
 generate.first_elements、complexity_transition、surprise_transition、recency_center はカンマ区切り。range_min/max が候補整数の両端。
 
 1. 初期列を固定レンジで順にクラスタ化する。
-2. 各位置で予測し、必要な候補を仮追加して2指標を採点する。
+2. 各位置で予測し、上昇中と最大値の規則、または候補の仮追加による採点で次の値を選ぶ。
 3. 選んだ1音だけを確定し、予測履歴を更新する。
 
 **受け取るもの**　timeSeries、complexityTransition、surpriseTransition、profile、compressedClusterSpans、processingTime。初期区間の目標はnull。

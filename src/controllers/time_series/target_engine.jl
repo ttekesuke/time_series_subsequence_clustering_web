@@ -304,12 +304,58 @@ function boundary_loss(m,state,u,i,lastzero,C,R,lo,hi,cache)
   return loss
 end
 
+# Draw with replacement. No inventory of used pitches, quotas or global RNG.
+# Hash the seed and position only, so replaying a request is deterministic.
+function variation_pick(candidates,seed,i)
+  fraction = hash((seed,i))/float(typemax(UInt))
+  return candidates[min(length(candidates),1+floor(Int,length(candidates)*fraction))]
+end
+
+function scalar_choice(m,g,previous,seed,i,C,S,r,lo,hi,width,cache,paid,debt)
+  s = S[i]
+  freedom = s*C[i]
+  if g!==nothing && lo<=g<=hi
+    (s==0 || lo==hi) && return Int(g)
+    if i>1 && s>S[i-1] && C[i]>C[i-1]
+      # Round the cumulative miss count. On a joint rise, open the range
+      # around the prediction gradually instead of erasing the initial motif.
+      s+debt < 0.5 && return Int(g)
+      radius = max(1,round(Int,width*freedom))
+      if radius==1
+        outward = Int(g+sign(g-previous))
+        outward!=g && lo<=outward<=hi && return outward
+      end
+      candidates = [v for v in lo:hi if v!=g && abs(v-g)<=radius]
+      return variation_pick(candidates,seed,i)
+    elseif freedom==1
+      return variation_pick([v for v in lo:hi if v!=g],seed,i)
+    end
+  end
+
+  # Keep the existing Surprise budget and allow a band of C4 errors among
+  # misses. A tiny score difference need not force the least common pitch.
+  function cost(v)
+    c = abs(trial_complexity(m,Float64[v],width,r,cache)-C[i])
+    g===nothing && return (0.,c,0.,0.,v)
+    b = abs(s+debt-(v!=g))
+    return (max(0.,b-min(1.,paid)),c,b,abs(v-g),v)
+  end
+  scores = map(cost,lo:hi)
+  best = minimum(scores)
+  (g===nothing || best[end]==g || freedom==0) && return best[end]
+  misses = [t for t in scores if t[1]==best[1] && t[end]!=g]
+  worst = maximum(t[2] for t in misses)
+  limit = best[2]+(worst-best[2])*freedom^2
+  return variation_pick([t[end] for t in misses if t[2]<=limit],seed,i)
+end
+
 function generate_paired!(m,seed,C,S,R,lo,hi)
   state = ScalarPrediction()
   cache = Dict{Tuple{Vector{Int},Float64,Float64},Float64}()
   profile = Dict{String,Any}(key=>Union{Nothing,Float64}[] for key in PROFILE_KEYS)
   profile["exactLength"] = Int[]
   values = copy(seed)
+  seed_key = Tuple(seed)
   width = max(hi-lo,1)
   function commit!(u,r)
     pred = scalar_prediction!(state,m,lo,hi,u)
@@ -339,25 +385,16 @@ function generate_paired!(m,seed,C,S,R,lo,hi)
       bound = lo==hi && g==lo ? 0. : 1.
       debt = clamp(debt,-bound,bound)
     end
-    if valid && s==0 && lo<=g<=hi
-      u = Int(g)
-    else
-      function cost(v)
-        c = abs(trial_complexity(m,Float64[v],width,R[i],cache)-C[i])
-        valid || return (0.,c,0.,0.,v)
-        b = abs(s+debt-(v!=g))
-        return (max(0.,b-min(1.,paid)),c,b,abs(v-g),v)
+    previous = isempty(values) ? nothing : last(values)
+    u = scalar_choice(m,g,previous,seed_key,i,C,S,R[i],lo,hi,width,cache,paid,debt)
+    if valid && u!=g && s>0 && i<length(S) && S[i+1]==0
+      stop = i+1
+      while stop<length(S) && S[stop+1]==0
+        stop += 1
       end
-      u = argmin(cost,lo:hi)
-      if valid && u!=g && s>0 && i<length(S) && S[i+1]==0
-        stop = i+1
-        while stop<length(S) && S[stop+1]==0
-          stop += 1
-        end
-        original = u
-        u = argmin((v for v in lo:hi if v!=g)) do v
-          (boundary_loss(m,state,v,i,stop,C,R,lo,hi,cache),v!=original,v)
-        end
+      original = u
+      u = argmin((v for v in lo:hi if v!=g)) do v
+        (boundary_loss(m,state,v,i,stop,C,R,lo,hi,cache),v!=original,v)
       end
     end
     valid && (debt += s-(u!=g))
