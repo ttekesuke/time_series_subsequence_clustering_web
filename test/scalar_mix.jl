@@ -1,6 +1,25 @@
 # Run with julia --project=. test/scalar_mix.jl
 using Test, TimeseriesClusteringAPI
 let tc=TimeseriesClusteringAPI.TimeSeriesController
+  @testset "Z music trial and causal replay" begin
+    for (key,rows) in (("vol",repeat([[0.12,2.75],[2.80],[0.0,2.75]],4)),
+                       ("voice_token",repeat([[0.1,0.5],[0.9,0.5]],5)))
+      width=tc.profile_width(key)
+      m=tc.profile_manager(width,.02)
+      cache=Dict{Tuple{Vector{Int},Float64,Float64},Float64}()
+      r=collect(range(0.,1.,length=length(rows)))
+      replay=tc.profile_series(rows,width,r;dimension=key,threshold=.02)
+      for (j,row) in enumerate(rows)
+        trial=tc.trial_complexity(m,row,width,r[j],cache,key)
+        @test length(m.data)==j-1
+        @test 0<=trial<=1
+        @test trial≈replay["combined"][j]
+        TimeseriesClusteringAPI.PolyphonicClusterManager.add_data_point_permanently!(m,row)
+      end
+    end
+    @test tc.scalar_unit([[-1.],[2.],[-1.]],4)≈0.2
+    @test first(tc.music_diversity([[0.,2.5],[0.,2.5]],"vol",.5))==0
+  end
   function generate(seed,lo,hi,method,s,r; c=fill(.2,length(s)))
     params=Dict{String,Any}("first_elements"=>join(seed,","),"range_min"=>lo,"range_max"=>hi,
       "merge_threshold_ratio"=>0.02,"recency_center"=>join(r,","),
@@ -17,7 +36,7 @@ let tc=TimeseriesClusteringAPI.TimeSeriesController
     for mode in ("H","Last","Gap","Learn")
       result=generate(seed,0,11,mode,zeros(6),fill(.75,6))
       @test result["timeSeries"]==repeat([0,4,6],6)
-      @test result["profile"]["combined"][13]≈0.4761981114309169
+      @test result["profile"]["combined"][13]≈0.39306084817023484
       @test generate(seed,0,11,mode,zeros(6),ones(6))["timeSeries"][13:end]==fill(6,6)
       for (initial,lo,hi) in ((Int[],-4,1),([12],12,12),([100,101],2,9),(seed .- 6,-6,5))
         out=generate(initial,lo,hi,mode,[.5,1.,.5,0.,0.,0.],[0.,.5,.25,1.,0.,.5])

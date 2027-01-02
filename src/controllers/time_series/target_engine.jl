@@ -1,4 +1,4 @@
-# A separate cache selects the single-series Mix metric without changing music scores.
+# A separate cache selects the single-series Mix metric while keeping classic compatible.
 struct MixCache
   gaps::Dict{Tuple{Vector{Int},Float64,Float64},Float64}
 end
@@ -9,7 +9,9 @@ function profile_manager(width, threshold; low=0.)
     range_min=low,range_max=low+width,enable_occurrence_intervals=false)
 end
 
-function gap_complexity(js, threshold, r, cache)
+z_scale(n,r) = n^(1-r) + r*log2(n)
+
+function gap_complexity(js, threshold, r, cache, mix)
   gaps = diff(js)
   all(==(first(gaps)),gaps) && return 0.
   get!(cache isa MixCache ? cache.gaps : cache,(gaps,r,threshold)) do
@@ -17,7 +19,7 @@ function gap_complexity(js, threshold, r, cache)
     for g in gaps
       PolyphonicClusterManager.add_data_point_permanently!(m,[g/(g+first(gaps))])
     end
-    first(profile_dispersion(m,1.,r,nothing; mix=cache isa MixCache))
+    first(profile_dispersion(m,1.,r,nothing; mix=mix))
   end
 end
 
@@ -40,7 +42,7 @@ function representative_distance(a,b,width,lo,offset)
   return (dist+unmatched)/max(count+unmatched,1)
 end
 
-function profile_dispersion(m,width,r,cache,key=nothing; mix=cache isa MixCache)
+function profile_dispersion(m,width,r,cache,key=nothing; mix=(cache isa MixCache || key !== nothing), baseline=nothing)
   lo,offset = key===nothing ? (0.,0.) : music_grid(key)[1:2]
   n = length(m.data)
   levels = PolyphonicClusterManager.collect_clusters_each(m)
@@ -48,7 +50,12 @@ function profile_dispersion(m,width,r,cache,key=nothing; mix=cache isa MixCache)
   for (k,group) in levels, v in values(group), i in PolyphonicClusterManager._cluster_si_view(v)
     mult[i+k] += 1
   end
-  w = [exp(-(n-j)*r/n^(1-r)) for j in 1:n]
+  decay = mix ? z_scale(n,r) : n^(1-r)
+  # Z uses the same per-end mass as dispersion. Cache repeated spans
+  # only for this candidate, never across different hypothetical notes.
+  units = Dict{Tuple{Int,Int},Float64}()
+  correction = 0.
+  w = [exp(-(n-j)*r/decay) for j in 1:n]
   z = den = timing = 0.
   for k in sort!(collect(keys(levels)))
     group = levels[k]
@@ -66,11 +73,19 @@ function profile_dispersion(m,width,r,cache,key=nothing; mix=cache isa MixCache)
         q += w[i+k]
         t = w[i+k]/mult[i+k]
         cost += t
+        if baseline !== nothing && pos > 1 && t > 0
+          gap = i-js[pos-1]
+          unit = gap == 1 ? 0. : get!(units,(i+k,gap)) do
+            rows = @view m.data[i+k-gap+1:i+k]
+            key === nothing ? scalar_unit(rows,width) : first(music_diversity(rows,key,0.; unit=true))
+          end
+          correction += t*(k/(k+gap))*(unit-baseline)
+        end
         pos >= 4 && (u += t) # two or more gaps are needed before timing contributes
       end
       q == 0 && continue
       if cache !== nothing && u > 0
-        timing += u*gap_complexity(js,m.merge_threshold_ratio,r,cache)
+        timing += u*gap_complexity(js,m.merge_threshold_ratio,r,cache,mix)
       end
       rep = PolyphonicClusterManager._cluster_as_view(v)
       if scalar
@@ -94,7 +109,20 @@ function profile_dispersion(m,width,r,cache,key=nothing; mix=cache isa MixCache)
     z += cost*d
     den += cost
   end
-  return den == 0 ? (0.,0.) : (z/den,timing/den)
+  scores = den == 0 ? (0.,0.) : (z/den,timing/den)
+  baseline === nothing && return scores
+  return scores..., den == 0 ? baseline : clamp(baseline+correction/den,0.,1.)
+end
+
+function scalar_unit(rows,width)
+  counts = Dict{Float64,Int}()
+  squares = 0
+  for row in rows
+    b = get(counts,row[1],0)
+    squares += 2*b+1
+    counts[row[1]] = b+1
+  end
+  clamp((length(rows)^2/squares-1)/width,0.,1.)
 end
 
 # Effective number of occupied values, normalized to [0,1]. Keep the
@@ -138,17 +166,19 @@ end
 # Quantize only the histogram. Clustering, prediction and representative
 # distances use the original observations. Pool lane scores by active mass,
 # never mix a high constant voice with a low constant voice in one histogram.
-function music_diversity(data,key,r)
+function music_diversity(data,key,r; unit=false)
   lo,offset,intervals = music_grid(key)
   scale = key=="area" ? 1/Config.AREA_BAND_SIZE :
           key in ("note","chord_range") ? 1. : Float64(intervals)
   n = length(data)
-  decay = n^(1-r)
+  decay = z_scale(n,r)
+  self = 0.
   lanes = Dict{Int,Vector{Float64}}()
   total = 0.
   for (j,row) in enumerate(data)
     w = exp(-(n-j)*r/decay)
     total += w
+    self += w*w
     for (col,x) in enumerate(row)
       slot = offset==0 ? col-1 : max(0,floor(Int,(x-lo)/offset))
       value = x-lo-slot*offset
@@ -167,7 +197,14 @@ function music_diversity(data,key,r)
     rest = total-active
     has_rest = rest > eps(total)*n
     has_rest && (counts[end] = rest)
-    score += active*effective_diversity(counts,intervals+has_rest)
+    # Sample distinct positions for the baseline. Inside a repeat unit
+    # use its observed distribution without the finite-sample correction.
+    same = sum(abs2,counts)/total^2
+    if !unit && total^2 > self
+      same = (same-self/total^2)/(1-self/total^2)
+    end
+    span = intervals+has_rest
+    score += active*clamp((inv(max(same,1/(1+span)))-1)/span,0.,1.)
     mass += active
   end
   return (mass>0 ? score/mass : 0., intervals)
@@ -175,9 +212,13 @@ end
 
 function c4(m,width,r,cache,key=nothing)
   length(m.data)<2 && return 0.
-  d,a = profile_dispersion(m,width,r,cache,key)
   diversity,intervals = key===nothing ?
     (cache isa MixCache ? mix_diversity(m.data,width,r) : integer_diversity(m.data,width,r),width) : music_diversity(m.data,key,r)
+  if cache isa MixCache || key !== nothing
+    d,a,diversity = profile_dispersion(m,width,r,cache,key; baseline=diversity)
+  else
+    d,a = profile_dispersion(m,width,r,cache,key)
+  end
   # Twice the standard deviation of a uniform grid on [0,1].
   uniform = sqrt((intervals+2)/(3*intervals))
   spread = min(1.,sqrt(2.)*d/uniform)

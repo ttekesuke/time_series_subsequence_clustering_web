@@ -2,7 +2,9 @@
 
 ## Complexity と Surprise
 
-Complexity は生成と同じ C4 で計算する。MusicXML から得る音高、音域、音量、和音幅、密度、タイが対象。音色や合成用のエンベロープは復元できない。
+全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。
+
+Complexity は生成と同じ Z で計算する。MusicXML から得る音高、音域、音量、和音幅、密度、タイが対象。音色や合成用のエンベロープは復元できない。
 
 MusicAnalyse は入力された音を順に採点する。生成用の目標入力は不要。Surprise は予測が当たれば0、外れれば1、予測がなければ空欄。
 

@@ -1,10 +1,11 @@
 function mix_diversity(data,width,r)
   n=length(data)
+  decay=z_scale(n,r)
   bins=Dict{Float64,Float64}()
   squares=0.
   for (j,row) in enumerate(data)
     isempty(row) && continue
-    w=memoryweight(n,n-j,r,width)
+    w=exp(-(n-j)*r/decay)
     bins[row[1]]=get(bins,row[1],0.)+w
     squares+=w^2
   end

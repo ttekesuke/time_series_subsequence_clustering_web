@@ -2,7 +2,9 @@
 
 ## Complexity と Surprise
 
-music_profiles は声部別と全体の profile_series に dimension を渡す。combined は C4。音高とタイの全体値は従来の集約値、他は安定した声部スロットで符号化した行を使う。
+全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。 target_engine.jl の c4 で採点し、反復区間の集計は候補間で共有しない。
+
+music_profiles は声部別と全体の profile_series に dimension を渡す。combined は Z。音高とタイの全体値は従来の集約値、他は安定した声部スロットで符号化した行を使う。
 
 analyse_music.profile_recency を0〜1で指定すると music_profiles が各時点の確定済み入力だけを使って profile.global と profile.streams を作る。merge_threshold_ratio も渡す。生成目標や仮評価を読み込まない。
 

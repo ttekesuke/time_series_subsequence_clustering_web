@@ -6,6 +6,8 @@ MusicGenerateDialog.vue の loadNightDrive は nightDrivePreset.ts の生成し�
 
 ## Complexity と Surprise
 
+全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。 target_engine.jl の c4 で採点し、反復区間の集計は候補間で共有しない。
+
 profile_context の key を trial_complexity と予測区間の c4 に渡し、確定後も profile_series の dimension に同じキーを渡す。候補集合・固定値・直接指定項目は変更しない。
 
 generate_polyphonic の有効な各次元に既存の Complexity 3配列と profiles[key] の global、center、span が必要。各配列は stream_counts と同じ長さで数値0〜1。mode は both または省略。AREA は area_global / area_center / area_spread、他は *_global_complexity_target / *_stream_complexity_center / *_stream_complexity_span。generation_policy と validate_profiles を直接生成と Actions 送信の両方で使う。

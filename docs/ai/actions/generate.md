@@ -12,7 +12,7 @@ Clustering Generate の Prediction method で方式を選ぶ。API の `generate
 | Learn | Gap と H の的中実績を比較し、Gap が劣る間は H を使う |
 | classic | 従来の予測と採点を使う |
 
-Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰させない。API には `recency_center = 1 − Memory` を送り、不足分の Memory は 0.25。Mix ではクラスタの散らばりと出現間隔、同じ値を引く確率から求めた多様性を使う。Classic とは複雑度の尺度が異なる。
+Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰させない。API には `recency_center = 1 − Memory` を送り、不足分の Memory は 0.25。Mix では全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。 target_engine.jl の c4 で採点し、反復区間の集計は候補間で共有しない。 Memory が 0 でも、複雑度の評価には短い履歴が残る。Classic とは複雑度の尺度が異なる。
 
 ## Surprise の累積回数（全方式共通）
 
