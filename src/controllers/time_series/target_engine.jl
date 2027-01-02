@@ -291,8 +291,8 @@ function trial_complexity(m,row,width,r,cache,key=nothing)
   end
 end
 
-# B compares just one decision. Later notes are forced by the predictor.
-function boundary_loss(m,state,u,i,stop,C,R,lo,hi,cache)
+# Score one candidate and its predicted continuation without changing committed history.
+function prediction_run_loss(m,state,u,i,stop,C,R,lo,hi,cache)
   branch = deepcopy(m)
   st = deepcopy(state)
   loss = 0.
@@ -306,13 +306,6 @@ function boundary_loss(m,state,u,i,stop,C,R,lo,hi,cache)
     loss += abs(c4(branch,max(hi-lo,1),R[j],cache)-C[j])
   end
   return loss
-end
-
-# Draw with replacement. No inventory of used pitches, quotas or global RNG.
-# Hash the seed and position only, so replaying a request is deterministic.
-function variation_pick(candidates,seed,i)
-  fraction = hash((seed,i))/float(typemax(UInt))
-  return candidates[min(length(candidates),1+floor(Int,length(candidates)*fraction))]
 end
 
 # Accumulate target misses only where a prediction can be followed or rejected.
@@ -340,40 +333,28 @@ function prediction_run_end(b, S, i)
   return length(S)
 end
 
-function scalar_choice(m,g,previous,seed,i,C,S,r,lo,hi,width,cache)
-  error(v) = abs(trial_complexity(m,Float64[v],width,r,cache)-C[i])
-  (isnothing(g) || !(lo<=g<=hi)) && return argmin(error,lo:hi)
-  # The shared budget has already scheduled a miss. Keep Classic pitch variation.
-  freedom = S[i]*C[i]
-  if i>1 && S[i]>S[i-1] && C[i]>C[i-1]
-    radius = max(1,round(Int,width*freedom))
-    if radius==1
-      outward = Int(g+sign(g-previous))
-      outward!=g && lo<=outward<=hi && return outward
-    end
-    return variation_pick([v for v in lo:hi if v!=g && abs(v-g)<=radius],seed,i)
-  elseif freedom==1
-    return variation_pick([v for v in lo:hi if v!=g],seed,i)
-  end
-  scores = [(error(v),abs(v-g),v) for v in lo:hi if v!=g]
-  best = minimum(scores)
-  freedom==0 && return best[end]
-  limit = best[1]+(maximum(first,scores)-best[1])*freedom^2
-  return variation_pick([t[end] for t in scores if t[1]<=limit],seed,i)
-end
-
 include("scalar_mix.jl")
+
+# Every scheduled miss uses the same objective, wherever it occurs.
+# For a one-note interval, trial_complexity computes that loss by rollback.
+function scalar_choice(m,state,g,i,stop,C,R,lo,hi,width,cache)
+  support = state isa MixPrediction ? mix_support(m,R[i],lo,hi) : nothing
+  return argmin((v for v in lo:hi if v!=g)) do v
+    loss = stop==i ? abs(trial_complexity(m,Float64[v],width,R[i],cache)-C[i]) :
+      prediction_run_loss(m,state,v,i,stop,C,R,lo,hi,cache)
+    evidence = isnothing(support) ? 0. : support[v-lo+1]
+    (loss,-evidence,abs(v-g),v)
+  end
+end
 
 function generate_paired!(m,seed,C,S,R,lo,hi; method="classic")
   mixed = method != "classic"
   state = mixed ? MixPrediction(R,length(seed),method) : ScalarPrediction()
   cache = Dict{Tuple{Vector{Int},Float64,Float64},Float64}()
   mixed && (cache = MixCache(cache))
-  planned = mixed ? mix_generate(deepcopy(m),deepcopy(state),seed,C,S,R,lo,hi,cache) : nothing
   profile = Dict{String,Any}(key=>Union{Nothing,Float64}[] for key in PROFILE_KEYS)
   profile["exactLength"] = Int[]
   values = copy(seed)
-  seed_key = Tuple(seed)
   width = max(hi-lo,1)
   function commit!(u,r)
     pred = scalar_prediction!(state,m,lo,hi,u)
@@ -392,13 +373,6 @@ function generate_paired!(m,seed,C,S,R,lo,hi; method="classic")
   for u in seed
     commit!(u,first(R))
   end
-  if mixed
-    for (i,u) in enumerate(planned)
-      commit!(u,R[i])
-      push!(values,u)
-    end
-    return values,profile
-  end
   budget = SurpriseBudget()
   for i in eachindex(C)
     g = scalar_prediction!(state,m,lo,hi)
@@ -407,15 +381,14 @@ function generate_paired!(m,seed,C,S,R,lo,hi; method="classic")
     if available && lo<hi
       budget,miss = advance_budget(budget,S[i])
     end
-    previous = isempty(values) ? nothing : last(values)
-    u = available && !miss ? Int(g) :
-      scalar_choice(m,g,previous,seed_key,i,C,S,R[i],lo,hi,width,cache)
-    stop = miss ? prediction_run_end(budget,S,i) : i
-    if stop>i
-      original = u
-      u = argmin((v for v in lo:hi if v!=g)) do v
-        (boundary_loss(m,state,v,i,stop,C,R,lo,hi,cache),v!=original,v)
-      end
+    if !available
+      # No forecast to follow or reject yet.
+      u = argmin(v->abs(trial_complexity(m,Float64[v],width,R[i],cache)-C[i]),lo:hi)
+    elseif miss
+      stop = prediction_run_end(budget,S,i)
+      u = scalar_choice(m,state,g,i,stop,C,R,lo,hi,width,cache)
+    else
+      u = Int(g)
     end
     commit!(u,R[i])
     push!(values,u)

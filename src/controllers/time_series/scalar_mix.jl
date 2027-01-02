@@ -24,18 +24,10 @@ end
 
 memoryweight(n,age,r,width) = exp(-age*r/n^(1-r))
 
-function weighted_successor(x,w,limit,r,width)
+function nearest_successor(x,r,width)
   n=length(x)
-  votes=Dict{Int,Tuple{Float64,Int}}()
-  for j in 1:limit
-    w[j]==0 && continue
-    v=x[j+1]
-    mass=get(votes,v,(0.,0))[1]
-    votes[v]=(mass+w[j]*memoryweight(n,n-j-1,r,width),j)
-  end
-  !isempty(votes) && return argmax(votes)
   best=0.;guess=nothing
-  for j in limit:-1:1
+  for j in n-1:-1:1
     score=(1-abs(x[j]-x[end])/width)*memoryweight(n,n-j-1,r,width)
     if score>best
       best=score;guess=x[j+1]
@@ -152,7 +144,7 @@ function mix_content(state,m,x,r,lo,hi,u)
    votes[note]=(mass+exp(-(n-j-1)*rate),max(j,b))
   end
  end
- base=isempty(votes) ? weighted_successor(x,zeros(Int,n),n-1,r,hi-lo) : argmax(votes)
+ base=isempty(votes) ? nearest_successor(x,r,hi-lo) : argmax(votes)
  scalar_experts!(state,x,base,lo,hi,u)
 end
 function scalar_prediction!(state::MixPrediction,m,lo,hi,u=nothing)
@@ -192,72 +184,4 @@ function mix_support(m,r,lo,hi)
  end
  maximum(h)>0 && (h./=maximum(h))
  h
-end
-
-
-include("scalar_mix_plan.jl")
-
-# Score against the rising target and the evidence for a continuation.
-function mix_generate(m,st,seed,C,S,R,lo,hi,cache)
-  n=length(C)
-  lo==hi && return fill(lo,n)
-  width=hi-lo
-  for v in seed
-    scalar_prediction!(st,m,lo,hi,v)
-    PCt.add_data_point_permanently!(m,[float(v)])
-  end
-  initial=deepcopy((m,st))
-  x=Int[]
-  errors=zeros(n)
-  misses=falses(n)
-  budget=SurpriseBudget()
-  for t in 1:n
-    g=scalar_prediction!(st,m,lo,hi)
-    r,s,c=R[t],S[t],C[t]
-    available=!isnothing(g) && lo<=g<=hi
-    if available
-      budget,misses[t]=advance_budget(budget,s)
-    end
-    if !available
-      u=argmin(v->abs(trial_complexity(m,[float(v)],width,r,cache)-c),lo:hi)
-    elseif !misses[t]
-      u=g
-    else
-      stop=prediction_run_end(budget,S,t)
-      support=mix_support(m,r,lo,hi)
-      j=t
-      while j<n && C[j+1]>=C[j]
-        j+=1
-      end
-      predicted=j>t && C[j]>c && stop==t ? trial_complexity(m,[float(g)],width,r,cache) : -Inf
-      best=weighted=nothing
-      u=choice=g
-      for v in lo:hi
-        v==g && continue
-        e=stop>t ? boundary_loss(m,st,v,t,stop,C,R,lo,hi,cache)/(stop-t+1) :
-          abs(trial_complexity(m,[float(v)],width,r,cache)-c)
-        d=abs(v-g)/width
-        f=support[v-lo+1]
-        key=(e,-f,d,v)
-        if best===nothing || key<best
-          best=key
-          u=v
-        end
-        if c<=predicted<=C[j]
-          score=(1-e)*(1-(1-c)*d)*(s+(1-s)*f)
-          rank=(-score,e,-f,d,v)
-          if score>0 && (weighted===nothing || rank<weighted)
-            weighted=rank
-            choice=v
-          end
-        end
-      end
-      weighted!==nothing && (u=choice)
-    end
-    push!(x,u)
-    scalar_prediction!(st,m,lo,hi,u)
-    PCt.add_data_point_permanently!(m,[float(u)])
-    errors[t]=abs(c4(m,width,r,cache)-c)
-  end
-  mix_plan(initial[1],initial[2],x,C,S,R,cache,lo,hi,misses,errors)
 end

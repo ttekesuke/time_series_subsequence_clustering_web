@@ -22,20 +22,21 @@ Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰さ
 - 0.005 は100音目、0.01 は50音目で1回外す。
 - 0.3、0、0.2 の順なら3音目に累計が0.5となり、1回外す。
 
-外す音を選ぶ際は、次に外す予定の直前まで予測を続けた場合の Complexity 誤差を比較する。最後の予定以降は曲末まで評価する。Mix では終盤の下降区間で E3 による候補絞り込みも使い、外す位置を保ちつつ曲全体と末尾の両方で誤差が小さくなる音型を探す。選んだ列を再評価して profile とクラスタを返す。長い予測区間や広い音域では処理時間が増える。
+## 次の音の選び方（全方式共通）
 
-実装は [scalar_mix.jl](../../../src/controllers/time_series/scalar_mix.jl) と [scalar_mix_plan.jl](../../../src/controllers/time_series/scalar_mix_plan.jl)。テストは `julia --project=. test/scalar_mix.jl`。
+予測を外す位置では、予測音以外の各候補について、次に外す予定の直前まで続きを仮生成する。次の予定がなければ入力の最後まで評価する。各位置で実測 Complexity と目標値の差の絶対値を足し、合計が最小の候補を採用する。連続して予測を外す場合の評価区間は1音だけになる。
+
+同点なら Mix は過去の音型の続きとして支持の強い値を優先する。さらに同点なら予測値に近い順、数値の小さい順に選ぶ。Classic は音型の支持による同点判定を省く。予測が得られない場合は全候補の現在の Complexity 誤差を比べる。
+
+曲のどの位置でも同じ手順で1音だけを確定し、クラスタと profile を更新する。確定済みの音は書き換えない。評価区間をまたぐ全体最適化は行わない。
+
+実装は [target_engine.jl](../../../src/controllers/time_series/target_engine.jl) と [scalar_mix.jl](../../../src/controllers/time_series/scalar_mix.jl)。テストは `julia --project=. test/scalar_mix.jl`。
 
 ## Classic の Complexity と Surprise
 
 Complexity は C4 で採点する。音域の両端だけを行き来するより、広い範囲の複数の値を使うほど高得点になる。詳しくは[指標の計算](../domains/metrics.md)を参照。
 
 ClusteringGenerate は Complexity と Surprise の2行を同じステップ数で編集する。どちらも必要。0,4,6 を反復させる場合は初期値に反復を入れ、Surprise を0にする。最初から予測を守ると Complexity を変える自由は限られる。
-
-Complexity と Surprise が前のステップから両方上がる間は、予測を外す回数を累計の目標に合わせる。外すときは予測値の近くから始め、両方の目標が上がるにつれて変化の幅を広げる。両方が1なら、予測値以外の音を何度でも選べる。曲の全音を使い切る必要はない。初期列とステップが同じなら抽選位置も再現できる。
-
-それ以外では C4 の誤差を使う。予測を外すときは目標が高いほど近い得点の候補も許す。実測 C4 はすべての区間で Recency を含めて計算する。
-
 
 ## 従来の処理と共通仕様
 
@@ -44,7 +45,7 @@ Complexity と Surprise が前のステップから両方上がる間は、予�
 generate.first_elements、complexity_transition、surprise_transition、recency_center はカンマ区切り。range_min/max が候補整数の両端。
 
 1. 初期列を固定レンジで順にクラスタ化する。
-2. 各位置で予測し、上昇中と最大値の規則、または候補の仮追加による採点で次の値を選ぶ。
+2. 各位置で予測し、累積 Surprise と予測区間の Complexity 誤差で次の値を選ぶ。
 3. 選んだ1音だけを確定し、予測履歴を更新する。
 
 **受け取るもの**　timeSeries、complexityTransition、surpriseTransition、profile、compressedClusterSpans、processingTime。初期区間の目標はnull。

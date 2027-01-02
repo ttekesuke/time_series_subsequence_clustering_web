@@ -22,20 +22,21 @@ Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰さ
 - 0.005 は100音目、0.01 は50音目で1回外す。
 - 0.3、0、0.2 の順なら3音目に累計が0.5となり、1回外す。
 
-外す音を選ぶ際は、次に外す予定の直前まで予測を続けた場合の Complexity 誤差を比較する。最後の予定以降は曲末まで評価する。Mix では終盤の下降区間で E3 による候補絞り込みも使い、外す位置を保ちつつ曲全体と末尾の両方で誤差が小さくなる音型を探す。選んだ列を再評価して profile とクラスタを返す。長い予測区間や広い音域では処理時間が増える。
+## 次の音の選び方（全方式共通）
 
-実装は [scalar_mix.jl](../../../src/controllers/time_series/scalar_mix.jl) と [scalar_mix_plan.jl](../../../src/controllers/time_series/scalar_mix_plan.jl)。テストは `julia --project=. test/scalar_mix.jl`。
+予測を外す位置では、予測音以外の各候補について、次に外す予定の直前まで続きを仮生成する。次の予定がなければ入力の最後まで評価する。各位置で実測 Complexity と目標値の差の絶対値を足し、合計が最小の候補を採用する。連続して予測を外す場合の評価区間は1音だけになる。
+
+同点なら Mix は過去の音型の続きとして支持の強い値を優先する。さらに同点なら予測値に近い順、数値の小さい順に選ぶ。Classic は音型の支持による同点判定を省く。予測が得られない場合は全候補の現在の Complexity 誤差を比べる。
+
+曲のどの位置でも同じ手順で1音だけを確定し、クラスタと profile を更新する。確定済みの音は書き換えない。評価区間をまたぐ全体最適化は行わない。
+
+実装は [target_engine.jl](../../../src/controllers/time_series/target_engine.jl) と [scalar_mix.jl](../../../src/controllers/time_series/scalar_mix.jl)。テストは `julia --project=. test/scalar_mix.jl`。
 
 ## Classic の Complexity と Surprise
 
 generate_paired! は候補、次に予測を外すまでの仮評価、確定後の profile.combined を同じ c4 で採点する。整数の候補数は range_max − range_min + 1。入力形式は変わらない。
 
 generate.complexity_transition と surprise_transition は同数・非空の CSV で各値は0〜1。profile_mode は省略または both。欠落、空セル、範囲外、片方だけのモードは invalid_profile。scalar_actions.jl から target_engine.jl の generate_paired! を呼ぶ。
-
-target_engine.jl の scalar_choice は F=Complexity×Surprise を使う。有効な予測があり両目標が前回から上昇するステップでは、累積の予測外れ不足が今回分を含め0.5以上なら予測を外す。予測値からの半径は max(1, round(音域幅×F))。半径1なら直前から予測値への動きを同じ向きに1段延長できる場合に優先する。F=1 では予測値以外の全域から選ぶ。どちらの経路も候補別の音高頻度を参照しない。
-
-通常経路で予測を外す場合、最小 C4 誤差から誤差幅×F² 以内を許す。variation_pick は初期列と位置の hash で復元抽出する。同一 Julia 環境で再現可能。確定時は全経路で C4 と Surprise を再計算する。
-
 
 ## 従来の処理と共通仕様
 
@@ -50,7 +51,7 @@ target_engine.jl の scalar_choice は F=Complexity×Surprise を使う。有効
 ## 実行順
 
 1. 初期列を固定レンジで順にクラスタ化する。
-2. 各位置で予測し、上昇中と最大値の規則、または候補の仮追加による採点で次の値を選ぶ。
+2. 各位置で予測し、累積 Surprise と予測区間の Complexity 誤差で次の値を選ぶ。
 3. 選んだ1音だけを確定し、予測履歴を更新する。
 
 ## 要求の形

@@ -1,10 +1,10 @@
 # Run with julia --project=. test/scalar_mix.jl
 using Test, TimeseriesClusteringAPI
 let tc=TimeseriesClusteringAPI.TimeSeriesController
-  function generate(seed,lo,hi,method,s,r)
+  function generate(seed,lo,hi,method,s,r; c=fill(.2,length(s)))
     params=Dict{String,Any}("first_elements"=>join(seed,","),"range_min"=>lo,"range_max"=>hi,
       "merge_threshold_ratio"=>0.02,"recency_center"=>join(r,","),
-      "complexity_transition"=>join(fill(.2,length(s)),","),"surprise_transition"=>join(s,","))
+      "complexity_transition"=>join(c,","),"surprise_transition"=>join(s,","))
     method===nothing || (params["prediction_method"]=method)
     tc.generate_scalar(params)
   end
@@ -43,6 +43,37 @@ let tc=TimeseriesClusteringAPI.TimeSeriesController
               run_curve([1.,.8,.6,.4,.2,fill(.000001,10)...])
         s=[.7,.6,.5,.4,.3,.2,.1,fill(.01,10)...]
         @test cumsum(run_curve(s)[2])==floor.(cumsum(s) .+ 0.5 .+ 1e-12)
+      end
+    end
+    @testset "Same rule for interior and final runs" begin
+      for method in ("classic","Gap","H","Learn","Last")
+        # Two plateaus, opposite C/S slopes, then an increasing target.
+        s=[1.,1.,0.,0.,0.,0.,1.,1.,0.,0.,0.,0.,0.,0.]
+        c=[.2,.4,.5,.6,.7,.8,.8,.6,.4,.2,.2,.2,.3,.4]
+        curve(c,s)=generate(seed,0,11,method,s,fill(.75,length(s)); c=c)
+        full=curve(c,s)
+        @test full["profile"]["surprise"][13:end]==s
+        # A new miss after a completed interval cannot change that interval.
+        for k in (6,14)
+          short=curve(c[1:k],s[1:k])
+          longer=curve([c[1:k];.9;1.],[s[1:k];1.;1.])
+          @test longer["timeSeries"][1:12+k]==short["timeSeries"]
+          @test longer["profile"]["combined"][1:12+k]==short["profile"]["combined"]
+        end
+        # Changing slopes without changing the miss schedule never switches policies.
+        @test curve(c,fill(.6,14))["timeSeries"] ==
+              curve(c,diff([0.;floor.(collect(1:14).*0.6 .+ 0.5)]))["timeSeries"]
+        # Check the uniform objective against all alternatives for a scheduled miss.
+        for k in (1,5)
+          targets=c[1:k]
+          out=curve(targets,[1.;zeros(k-1)])
+          actual=sum(abs.(out["profile"]["combined"][13:end].-targets))
+          alternatives=map(1:11) do v
+            alt=generate([seed;v],0,11,method,zeros(max(1,k-1)),fill(.75,max(1,k-1)))
+            sum(abs.(alt["profile"]["combined"][13:12+k].-targets))
+          end
+          @test actual≈minimum(alternatives)
+        end
       end
     end
     @test_throws tc.GenerateRequestError generate(seed,0,11,"invalid",[0.],[0.])
