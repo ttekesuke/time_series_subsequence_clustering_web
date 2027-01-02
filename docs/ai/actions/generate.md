@@ -1,6 +1,24 @@
 # 複雑度の目標に沿って数列を伸ばす（generate）
 
-## Complexity と Surprise
+## Web の標準方式 Mix · Gap
+
+Clustering Generate の Prediction method で方式を選ぶ。API の `generate.prediction_method` は省略時に `classic`。画面は初期値 `Gap` を明示して送る。どの方式でも Complexity と Surprise は同じ長さで両方必要。
+
+| 方式 | 予測方法 |
+|---|---|
+| H | 過去の音型の続き、音程差、規則的な変形を使う |
+| Last | モチーフが直前と同じ間隔で戻ると仮定し、該当しなければ H を使う |
+| Gap | 間隔の繰り返しから次の開始を予測する。例として開始位置が 10,20,35,45,60 なら次は 70。該当しなければ H を使う |
+| Learn | Gap と H の的中実績を比較し、Gap が劣る間は H を使う |
+| classic | 従来の予測と採点を使う |
+
+Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰させない。API には `recency_center = 1 − Memory` を送り、不足分の Memory は 0.25。Mix ではクラスタの散らばりと出現間隔、同じ値を引く確率から求めた多様性を使う。Classic とは複雑度の尺度が異なる。
+
+生成では指定曲線の上昇と音型の続きやすさを考慮する。最後に Surprise が 0 に戻る場合、終盤の予測外れ回数を守り、曲全体と末尾の両方で Complexity 誤差が改善する候補を探す。E3 による候補の絞り込みは近似。採用した列を先頭から再評価して profile とクラスタを返す。長い終盤や広い音域では処理時間が増える。
+
+実装は [scalar_mix.jl](../../../src/controllers/time_series/scalar_mix.jl) と [scalar_mix_plan.jl](../../../src/controllers/time_series/scalar_mix_plan.jl)。テストは `julia --project=. test/scalar_mix.jl`。
+
+## Classic の Complexity と Surprise
 
 generate_paired! は候補、Surprise 0 への移行時の仮評価、確定後の profile.combined を同じ c4 で採点する。整数の候補数は range_max − range_min + 1。入力形式は変わらない。
 
@@ -53,12 +71,6 @@ target_engine.jl の scalar_choice は F=Complexity×Surprise を使う。有効
 - metric calibrator is fixed before candidate evaluation
 - calibrator snapshot reads only committed manager state
 - chord selection adds one note at a time
-
-## ソース上の入口と呼び出し先
-
-[入口の定義](../../../src/controllers/time_series/scalar_actions.jl#L44)。本体中で参照する関数（初出順の抜粋）
-
-[_parse_csv_ints](../../../src/controllers/time_series_controller.jl#L238) → [_parse_csv_floats](../../../src/controllers/time_series_controller.jl#L243) → [_invalid_generate_request](../../../src/controllers/time_series_controller.jl#L55) → [process_data!](../../../src/polyphonic/polyphonic_cluster_manager.jl#L1334) → [transform_clusters](../../../src/polyphonic/polyphonic_cluster_manager.jl#L1989) → [initial_calc_values!](../../../src/controllers/time_series/generation_scoring.jl#L322) → [build_extended_metric_calibrator](../../../src/controllers/time_series/generation_scoring.jl#L70) → [simulate_add_and_calculate_all_extended](../../../src/polyphonic/polyphonic_cluster_manager.jl#L2804) → [combine_structural_scores](../../../src/controllers/time_series/generation_scoring.jl#L252) → [select_candidate_by_complexity_score](../../../src/controllers/time_series/generation_scoring.jl#L305) → [add_data_point_permanently!](../../../src/polyphonic/polyphonic_cluster_manager.jl#L1355)
 
 ## 実装・検証の参照先
 

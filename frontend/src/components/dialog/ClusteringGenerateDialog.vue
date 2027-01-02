@@ -28,12 +28,16 @@
             />
           </div>
 
+          <v-select v-model="method" label="Prediction method" :items="methods" density="compact" />
           <p class="text-caption">Both targets are required. Surprise is the expected fraction of missed predictions. Unavailable predictions are blank.</p>
           <div class="mb-4">
             <GridContainer v-model:rows="activeTargets" :rowLabelWidth="150"
               v-model:steps="complexitySteps" :showRowsLength="false" :showColsLength="true" />
           </div>
 
+          <p v-if="method !== 'classic'" class="text-caption">
+            Memory 0 predicts the last value. Memory 1 retains the full history. Missing steps use 0.25.
+          </p>
           <div class="mb-4">
             <GridContainer
               v-model:rows="recencyRows"
@@ -97,6 +101,14 @@ type GridRowData = {
     isInt?: boolean;
   }
 }
+const method = ref('Gap')
+const methods = [
+  { title: 'Mix · Gap — predict recurring intervals', value: 'Gap' },
+  { title: 'Mix · Learn — compare Gap with continuation', value: 'Learn' },
+  { title: 'Mix · Last — repeat the latest interval', value: 'Last' },
+  { title: 'Mix · H — continuation only', value: 'H' },
+  { title: 'Classic', value: 'classic' }
+]
 const rangeMin = ref(0)
 const rangeMax = ref(11)
 
@@ -126,8 +138,8 @@ const rows = ref<GridRowData[]>([
   },
   {
     name: 'recencyCenter',
-    shortName: 'Recency Center',
-    data: Array(31).fill(0.75),
+    shortName: 'Memory',
+    data: Array(31).fill(0.25),
     config: {
       min: 0,
       max: 1,
@@ -157,8 +169,8 @@ const fallbackComplexityRow = (): GridRowData => ({
 
 const fallbackRecencyRow = (): GridRowData => ({
   name: 'recencyCenter',
-  shortName: 'Recency Center',
-  data: Array(recencySteps.value).fill(0.75),
+  shortName: 'Memory',
+  data: Array(recencySteps.value).fill(0.25),
   config: { min: 0, max: 1, isInt: false, step: 0.01 }
 })
 
@@ -187,6 +199,13 @@ const recencyRows = computed({
   get: () => [rows.value[2] || fallbackRecencyRow()],
   set: (v) => { rows.value[2] = (v && v[0]) ? v[0] : (rows.value[2] || fallbackRecencyRow()) }
 })
+watch(method, (next, previous) => {
+  if ((next === 'classic') === (previous === 'classic')) return
+  const row = rows.value[2] ?? fallbackRecencyRow()
+  row.shortName = next === 'classic' ? 'Recency Center' : 'Memory'
+  row.data = row.data.map(v => Number((1 - v).toFixed(12)))
+  rows.value[2] = row
+})
 const mergeThreshold = ref(0.02)
 const loading = ref(false)
 
@@ -196,10 +215,11 @@ const handleGenerateTimeseries = async () => {
     // read values from rows: firstElements row and complexityTransition row
     const firstElems = (rows.value[0] && Array.isArray(rows.value[0].data)) ? rows.value[0].data.join(',') : ''
     const complexity = (rows.value[1] && Array.isArray(rows.value[1].data)) ? rows.value[1].data.join(',') : ''
-    const recencyCenter = (rows.value[2] && Array.isArray(rows.value[2].data)) ? rows.value[2].data.join(',') : ''
+    const recencyCenter = (rows.value[2] && Array.isArray(rows.value[2].data)) ? rows.value[2].data.map(v => method.value === 'classic' ? v : Number((1 - v).toFixed(12))).join(',') : ''
     const payload = {
       generate: {
         profile_mode: 'both',
+        prediction_method: method.value,
         complexity_transition: complexity,
         surprise_transition: surprise.value.data.join(','),
         first_elements: firstElems,

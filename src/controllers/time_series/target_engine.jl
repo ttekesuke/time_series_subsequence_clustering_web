@@ -1,3 +1,7 @@
+# A separate cache selects the single-series Mix metric without changing music scores.
+struct MixCache
+  gaps::Dict{Tuple{Vector{Int},Float64,Float64},Float64}
+end
 # C4. Occurrences share the mass at their end position across all lengths.
 # Cache only within a request: the keys include the recency and merge tolerance.
 function profile_manager(width, threshold; low=0.)
@@ -8,12 +12,12 @@ end
 function gap_complexity(js, threshold, r, cache)
   gaps = diff(js)
   all(==(first(gaps)),gaps) && return 0.
-  get!(cache,(gaps,r,threshold)) do
+  get!(cache isa MixCache ? cache.gaps : cache,(gaps,r,threshold)) do
     m = profile_manager(1.,threshold)
     for g in gaps
       PolyphonicClusterManager.add_data_point_permanently!(m,[g/(g+first(gaps))])
     end
-    first(profile_dispersion(m,1.,r,nothing))
+    first(profile_dispersion(m,1.,r,nothing; mix=cache isa MixCache))
   end
 end
 
@@ -36,7 +40,7 @@ function representative_distance(a,b,width,lo,offset)
   return (dist+unmatched)/max(count+unmatched,1)
 end
 
-function profile_dispersion(m,width,r,cache,key=nothing)
+function profile_dispersion(m,width,r,cache,key=nothing; mix=cache isa MixCache)
   lo,offset = key===nothing ? (0.,0.) : music_grid(key)[1:2]
   n = length(m.data)
   levels = PolyphonicClusterManager.collect_clusters_each(m)
@@ -86,7 +90,7 @@ function profile_dispersion(m,width,r,cache,key=nothing)
     end
     sw == 0 && continue
     d = scalar ? sqrt(2*sq/(sw*k))/width : sqrt(2*sq/(sw^2*k))
-    d *= max(0.,1-ss/sw^2)
+    mix || (d *= max(0.,1-ss/sw^2))
     z += cost*d
     den += cost
   end
@@ -173,7 +177,7 @@ function c4(m,width,r,cache,key=nothing)
   length(m.data)<2 && return 0.
   d,a = profile_dispersion(m,width,r,cache,key)
   diversity,intervals = key===nothing ?
-    (integer_diversity(m.data,width,r),width) : music_diversity(m.data,key,r)
+    (cache isa MixCache ? mix_diversity(m.data,width,r) : integer_diversity(m.data,width,r),width) : music_diversity(m.data,key,r)
   # Twice the standard deviation of a uniform grid on [0,1].
   uniform = sqrt((intervals+2)/(3*intervals))
   spread = min(1.,sqrt(2.)*d/uniform)
@@ -223,7 +227,7 @@ function advance_expert(state,g,u,count)
   return (b-log2(p),k+hit,n+1)
 end
 
-function scalar_prediction!(state,m,lo,hi,u=nothing)
+function scalar_prediction!(state::ScalarPrediction,m,lo,hi,u=nothing)
   x = [a[1] for a in m.data]
   n = length(x)
   count = hi-lo+1
@@ -349,9 +353,14 @@ function scalar_choice(m,g,previous,seed,i,C,S,r,lo,hi,width,cache,paid,debt)
   return variation_pick([t[end] for t in misses if t[2]<=limit],seed,i)
 end
 
-function generate_paired!(m,seed,C,S,R,lo,hi)
-  state = ScalarPrediction()
+include("scalar_mix.jl")
+
+function generate_paired!(m,seed,C,S,R,lo,hi; method="classic")
+  mixed = method != "classic"
+  state = mixed ? MixPrediction(R,length(seed),method) : ScalarPrediction()
   cache = Dict{Tuple{Vector{Int},Float64,Float64},Float64}()
+  mixed && (cache = MixCache(cache))
+  planned = mixed ? mix_generate(deepcopy(m),deepcopy(state),seed,C,S,R,lo,hi,cache) : nothing
   profile = Dict{String,Any}(key=>Union{Nothing,Float64}[] for key in PROFILE_KEYS)
   profile["exactLength"] = Int[]
   values = copy(seed)
@@ -373,6 +382,13 @@ function generate_paired!(m,seed,C,S,R,lo,hi)
   end
   for u in seed
     commit!(u,first(R))
+  end
+  if mixed
+    for (i,u) in enumerate(planned)
+      commit!(u,R[i])
+      push!(values,u)
+    end
+    return values,profile
   end
   paid = debt = 0.
   for i in eachindex(C)

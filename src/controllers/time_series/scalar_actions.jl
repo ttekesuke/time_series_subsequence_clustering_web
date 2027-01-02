@@ -95,8 +95,10 @@ function generate_scalar(p)
     enable_occurrence_intervals = false
   )
 
+  method=get(p,"prediction_method","classic")
+  method in ("classic","H","Last","Gap","Learn") || _invalid_generate_request("invalid_profile","Unknown prediction_method")
   results,profile = generate_paired!(manager,first_elements,complexity_targets,surprise,
-    recencies,candidate_min_master,candidate_max_master)
+    recencies,candidate_min_master,candidate_max_master; method=method)
   processing_time_s = round(time() - t0; digits=Config.PROCESSING_TIME_DIGITS)
 
   complexity_transition_stream = Any[missing for _ in first_elements]
