@@ -123,25 +123,19 @@ function gapnext(js)
 end
 function due(m,x,r,mode,count)
  n=length(x);best=(0.,0,0);g=nothing
- stack=copy(m.cluster_spans)
- while !isempty(stack)
-  span=pop!(stack);append!(stack,span.children)
-  for o in reverse(eachindex(span.cluster_ids))
-   k=span.window_min+o-1
-   k<=log(max(1,n*(n-1)/2))/log(count) && break
-   js=PCt._cluster_si_view(PCt.SpanClusterRef(span,o))
-   length(js)<2 && continue
+ threshold=log(max(1,n*(n-1)/2))/log(count)
+ PCt.visit_longest_matches(m,threshold) do k,js
+   length(js)<2 && return false
    age=n-last(js)
-   age<k && continue
-   first(js)>0 && all(j->x[j]==x[first(js)],js) && continue
+   age<k && return false
+   first(js)>0 && all(j->x[j]==x[first(js)],js) && return false
    d=mode=="Last" ? js[end]-js[end-1] : gapnext(js)
-   age==d || continue
+   age==d || return false
    support=k*(length(js)-1)*exp(-r*(age-k)/(n^(1-r)*d^r))
-   support>log(max(1,n*(n-1)/2))/log(count) || continue
+   support>threshold || return false
    key=(support,k,last(js))
    if key>best;best=key;g=x[first(js)+1];end
-   break
-  end
+   return true
  end
  g
 end
@@ -212,48 +206,24 @@ function mix_generate(m,st,seed,C,S,R,lo,hi,cache)
     scalar_prediction!(st,m,lo,hi,v)
     PCt.add_data_point_permanently!(m,[float(v)])
   end
-  k=something(findlast(>(0),S),0)
-  l=something(findprev(==(0),S,k),0)+1
-  goal=floor(Int,sum(S[l:end])+.5+1e-10)
-  planning=0<k<n
-  initial=planning ? deepcopy((m,st)) : nothing
+  initial=deepcopy((m,st))
   x=Int[]
   errors=zeros(n)
   misses=falses(n)
-  paid=0.
-  spent=0
+  budget=SurpriseBudget()
   for t in 1:n
     g=scalar_prediction!(st,m,lo,hi)
     r,s,c=R[t],S[t],C[t]
     available=!isnothing(g) && lo<=g<=hi
+    if available
+      budget,misses[t]=advance_budget(budget,s)
+    end
     if !available
-      # Empty histories and out-of-range seeds have no usable continuation.
-      planning=false
       u=argmin(v->abs(trial_complexity(m,[float(v)],width,r,cache)-c),lo:hi)
-      paid=0.
-      spent=0
-    elseif s==0
-      paid=0.
-      spent=0
+    elseif !misses[t]
       u=g
     else
-      paid+=s
-      canhit=canmiss=true
-      stop=t
-      if planning && l<=t<=k
-        left=goal-spent
-        canhit=left<k-t+1
-        canmiss=left>0
-        if left==1
-          canmiss=paid+.5+1e-10>=goal || t==k
-          canhit=!canmiss
-          canmiss && (stop=n)
-        end
-      elseif t<n && S[t+1]==0
-        while stop<n && S[stop+1]==0
-          stop+=1
-        end
-      end
+      stop=prediction_run_end(budget,S,t)
       support=mix_support(m,r,lo,hi)
       j=t
       while j<n && C[j+1]>=C[j]
@@ -263,22 +233,19 @@ function mix_generate(m,st,seed,C,S,R,lo,hi,cache)
       best=weighted=nothing
       u=choice=g
       for v in lo:hi
-        miss=v!=g
-        (miss ? canmiss : canhit) || continue
-        b=abs(paid-spent-miss)
-        canhit && canmiss && b>=1 && continue
+        v==g && continue
         e=stop>t ? boundary_loss(m,st,v,t,stop,C,R,lo,hi,cache)/(stop-t+1) :
           abs(trial_complexity(m,[float(v)],width,r,cache)-c)
         d=abs(v-g)/width
         f=support[v-lo+1]
-        key=(e,b,-f,d,v)
+        key=(e,-f,d,v)
         if best===nothing || key<best
           best=key
           u=v
         end
         if c<=predicted<=C[j]
-          score=(1-e)*(1-(1-c)*d)*(s+(1-s)*f)*max(0.,1-b)
-          rank=(-score,b,e,-f,d,v)
+          score=(1-e)*(1-(1-c)*d)*(s+(1-s)*f)
+          rank=(-score,e,-f,d,v)
           if score>0 && (weighted===nothing || rank<weighted)
             weighted=rank
             choice=v
@@ -286,14 +253,11 @@ function mix_generate(m,st,seed,C,S,R,lo,hi,cache)
         end
       end
       weighted!==nothing && (u=choice)
-      spent+=u!=g
     end
-    misses[t]=available && u!=g
     push!(x,u)
     scalar_prediction!(st,m,lo,hi,u)
     PCt.add_data_point_permanently!(m,[float(u)])
     errors[t]=abs(c4(m,width,r,cache)-c)
   end
-  planning || return x
-  mix_plan(initial[1],initial[2],x,C,S,R,cache,lo,hi,misses,errors,k,l,goal)
+  mix_plan(initial[1],initial[2],x,C,S,R,cache,lo,hi,misses,errors)
 end

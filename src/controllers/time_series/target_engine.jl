@@ -292,14 +292,14 @@ function trial_complexity(m,row,width,r,cache,key=nothing)
 end
 
 # B compares just one decision. Later notes are forced by the predictor.
-function boundary_loss(m,state,u,i,lastzero,C,R,lo,hi,cache)
+function boundary_loss(m,state,u,i,stop,C,R,lo,hi,cache)
   branch = deepcopy(m)
   st = deepcopy(state)
   loss = 0.
-  for j in i:lastzero
+  for j in i:stop
     if j>i
       u = scalar_prediction!(st,branch,lo,hi)
-      isnothing(u) && return Inf
+      (isnothing(u) || !(lo<=u<=hi)) && return Inf
     end
     scalar_prediction!(st,branch,lo,hi,u)
     PolyphonicClusterManager.add_data_point_permanently!(branch,Float64[u])
@@ -315,42 +315,51 @@ function variation_pick(candidates,seed,i)
   return candidates[min(length(candidates),1+floor(Int,length(candidates)*fraction))]
 end
 
-function scalar_choice(m,g,previous,seed,i,C,S,r,lo,hi,width,cache,paid,debt)
-  s = S[i]
-  freedom = s*C[i]
-  if g!==nothing && lo<=g<=hi
-    (s==0 || lo==hi) && return Int(g)
-    if i>1 && s>S[i-1] && C[i]>C[i-1]
-      # Round the cumulative miss count. On a joint rise, open the range
-      # around the prediction gradually instead of erasing the initial motif.
-      s+debt < 0.5 && return Int(g)
-      radius = max(1,round(Int,width*freedom))
-      if radius==1
-        outward = Int(g+sign(g-previous))
-        outward!=g && lo<=outward<=hi && return outward
-      end
-      candidates = [v for v in lo:hi if v!=g && abs(v-g)<=radius]
-      return variation_pick(candidates,seed,i)
-    elseif freedom==1
-      return variation_pick([v for v in lo:hi if v!=g],seed,i)
-    end
-  end
+# Accumulate target misses only where a prediction can be followed or rejected.
+# Compensated addition avoids drifting past half-integer boundaries on long curves.
+struct SurpriseBudget
+  total::Float64
+  correction::Float64
+end
+SurpriseBudget() = SurpriseBudget(0.,0.)
+miss_count(b::SurpriseBudget) = round(Int,b.total,RoundNearestTiesUp)
 
-  # Keep the existing Surprise budget and allow a band of C4 errors among
-  # misses. A tiny score difference need not force the least common pitch.
-  function cost(v)
-    c = abs(trial_complexity(m,Float64[v],width,r,cache)-C[i])
-    g===nothing && return (0.,c,0.,0.,v)
-    b = abs(s+debt-(v!=g))
-    return (max(0.,b-min(1.,paid)),c,b,abs(v-g),v)
+function advance_budget(b::SurpriseBudget, s)
+  y = s - b.correction
+  total = b.total + y
+  next = SurpriseBudget(total, (total-b.total)-y)
+  return next, miss_count(next)>miss_count(b)
+end
+
+# Forecast only until the next scheduled miss. Re-evaluate after each real note.
+function prediction_run_end(b, S, i)
+  for j in i+1:length(S)
+    b, miss = advance_budget(b,S[j])
+    miss && return j-1
   end
-  scores = map(cost,lo:hi)
+  return length(S)
+end
+
+function scalar_choice(m,g,previous,seed,i,C,S,r,lo,hi,width,cache)
+  error(v) = abs(trial_complexity(m,Float64[v],width,r,cache)-C[i])
+  (isnothing(g) || !(lo<=g<=hi)) && return argmin(error,lo:hi)
+  # The shared budget has already scheduled a miss. Keep Classic pitch variation.
+  freedom = S[i]*C[i]
+  if i>1 && S[i]>S[i-1] && C[i]>C[i-1]
+    radius = max(1,round(Int,width*freedom))
+    if radius==1
+      outward = Int(g+sign(g-previous))
+      outward!=g && lo<=outward<=hi && return outward
+    end
+    return variation_pick([v for v in lo:hi if v!=g && abs(v-g)<=radius],seed,i)
+  elseif freedom==1
+    return variation_pick([v for v in lo:hi if v!=g],seed,i)
+  end
+  scores = [(error(v),abs(v-g),v) for v in lo:hi if v!=g]
   best = minimum(scores)
-  (g===nothing || best[end]==g || freedom==0) && return best[end]
-  misses = [t for t in scores if t[1]==best[1] && t[end]!=g]
-  worst = maximum(t[2] for t in misses)
-  limit = best[2]+(worst-best[2])*freedom^2
-  return variation_pick([t[end] for t in misses if t[2]<=limit],seed,i)
+  freedom==0 && return best[end]
+  limit = best[1]+(maximum(first,scores)-best[1])*freedom^2
+  return variation_pick([t[end] for t in scores if t[1]<=limit],seed,i)
 end
 
 include("scalar_mix.jl")
@@ -390,30 +399,24 @@ function generate_paired!(m,seed,C,S,R,lo,hi; method="classic")
     end
     return values,profile
   end
-  paid = debt = 0.
+  budget = SurpriseBudget()
   for i in eachindex(C)
-    s = S[i]
-    s==0 && (paid=debt=0.)
     g = scalar_prediction!(state,m,lo,hi)
-    valid = g!==nothing
-    if valid
-      paid += s
-      bound = lo==hi && g==lo ? 0. : 1.
-      debt = clamp(debt,-bound,bound)
+    available = g!==nothing && lo<=g<=hi
+    miss = false
+    if available && lo<hi
+      budget,miss = advance_budget(budget,S[i])
     end
     previous = isempty(values) ? nothing : last(values)
-    u = scalar_choice(m,g,previous,seed_key,i,C,S,R[i],lo,hi,width,cache,paid,debt)
-    if valid && u!=g && s>0 && i<length(S) && S[i+1]==0
-      stop = i+1
-      while stop<length(S) && S[stop+1]==0
-        stop += 1
-      end
+    u = available && !miss ? Int(g) :
+      scalar_choice(m,g,previous,seed_key,i,C,S,R[i],lo,hi,width,cache)
+    stop = miss ? prediction_run_end(budget,S,i) : i
+    if stop>i
       original = u
       u = argmin((v for v in lo:hi if v!=g)) do v
         (boundary_loss(m,state,v,i,stop,C,R,lo,hi,cache),v!=original,v)
       end
     end
-    valid && (debt += s-(u!=g))
     commit!(u,R[i])
     push!(values,u)
   end

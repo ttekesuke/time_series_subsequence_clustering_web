@@ -56,7 +56,7 @@ function mix_estimate(ctx,pat,b,win,horizon,lo,hi)
  end
  miss==b && lastmiss<=win
 end
-function mix_trial(m,st,t,k,C,R,cache,pat,budget,cap,tailcap,lo,hi)
+function mix_trial(m,st,t,k,C,R,cache,pat,budget,cap,tailcap,lo,hi,scheduled)
  n=length(C);state=deepcopy(st);old=m.value_width
  PCt.start_transaction!(m);PCt.reset_updated_ids_for_simulation!(m)
  cnt=0;loss=0.;tail=0.
@@ -73,6 +73,7 @@ function mix_trial(m,st,t,k,C,R,cache,pat,budget,cap,tailcap,lo,hi)
    end
    pred=scalar_prediction!(state,m,lo,hi,u)
    isnothing(pred) && return nothing
+   (pred!=u)==scheduled[j] || return nothing
    if pred!=u
     cnt+=1
    end
@@ -87,39 +88,32 @@ function mix_trial(m,st,t,k,C,R,cache,pat,budget,cap,tailcap,lo,hi)
   PCt.rollback!(m);m.value_width=old
  end
 end
-# Search the falling edge before the final zero-Surprise run. A candidate
-# must improve both total error and tail error and meet the miss quota.
-function mix_plan(m,st,x,C,S,R,cache,lo,hi,h,errors,k,l,goal)
+# Reconsider pitches on the final descent, preserving every scheduled miss.
+# The tail starts after the last rounded increment, even for a positive floor.
+function mix_plan(m,st,x,C,S,R,cache,lo,hi,h,errors)
   n=length(x)
-  0<k<n || return x
+  k=findlast(h)
+  (isnothing(k) || n-k<4 || count(h)<2) && return x
   tail=sum(@view errors[k+1:end])
   tail>0 || return x
-  target=cumsum(S)
-  target .-= l==1 ? 0. : target[l-1]
   best=sum(errors)
   result=x
   start=k
-  while start>l && C[start-1]>=C[start] && S[start-1]>=S[start]
+  while start>1 && C[start-1]>=C[start] && S[start-1]>=S[start]
     start-=1
   end
-  paid=0
+  budget=count(h)
   for t in 1:k
-    budget=goal-paid
-    event=h[t] || t==k || floor(target[t]+.5+1e-10)>floor((t==l ? 0. : target[max(1,t-1)])+.5+1e-10)
-    if t>=start && event && 0<budget<=k-t+1
-      if budget==1
-        g=scalar_prediction!(st,m,lo,hi)
-        patterns=[[v] for v in lo:hi if v!=g]
-      else
-        dict=n-k>=4 ? mix_units(m,(n-k)÷2,R[t],lo,hi) : Dict()
-        patterns=sort([p for p in keys(dict) if budget<=2length(p)],by=p->(-dict[p],length(p),p))
-      end
+    if t>=start && h[t] && budget>1
+      # The last single miss was already scored through the entire tail.
+      dict=mix_units(m,(n-k)÷2,R[t],lo,hi)
+      patterns=sort([p for p in keys(dict) if budget<=2length(p)],by=p->(-dict[p],length(p),p))
       pre=sum(@view errors[1:t-1])
-      ctx=budget>1 ? mix_context(m,st) : nothing
+      ctx=mix_context(m,st)
       for pat in patterns
         # E3 only filters candidates. Recheck them with the actual predictor.
-        budget>1 && !mix_estimate(ctx,pat,budget,k-t+1,n-t+1,lo,hi) && continue
-        z=mix_trial(m,st,t,k,C,R,cache,pat,budget,best-pre,tail,lo,hi)
+        !mix_estimate(ctx,pat,budget,k-t+1,n-t+1,lo,hi) && continue
+        z=mix_trial(m,st,t,k,C,R,cache,pat,budget,best-pre,tail,lo,hi,h)
         isnothing(z) && continue
         if pre+z.loss<best-1e-10 && z.tail<tail-1e-10
           best=pre+z.loss
@@ -127,7 +121,7 @@ function mix_plan(m,st,x,C,S,R,cache,lo,hi,h,errors,k,l,goal)
         end
       end
     end
-    t>=l && (paid+=h[t])
+    budget-=h[t]
     scalar_prediction!(st,m,lo,hi,x[t])
     PCt.add_data_point_permanently!(m,[float(x[t])])
   end

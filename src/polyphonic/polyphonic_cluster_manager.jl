@@ -508,6 +508,23 @@ function _find_cluster_ref(
   return SpanClusterRef(span::CompressedClusterSpan, offset)
 end
 
+# Visit logical windows longest first within each compressed run. A true
+# callback result skips shorter windows in that run, never its children.
+function visit_longest_matches(accept, mgr::Manager, threshold)
+  stack = copy(mgr.cluster_spans)
+  while !isempty(stack)
+    span = pop!(stack)
+    append!(stack,span.children)
+    for offset in reverse(eachindex(span.cluster_ids))
+      ref = SpanClusterRef(span,offset)
+      k = _cluster_window(ref)
+      k <= threshold && break
+      accept(k,_cluster_si_view(ref)) && break
+    end
+  end
+  return nothing
+end
+
 function _root_cluster_refs(mgr::Manager)::Vector{SpanClusterRef}
   return SpanClusterRef[
     SpanClusterRef(span, 1)

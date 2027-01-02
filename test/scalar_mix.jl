@@ -26,6 +26,25 @@ let tc=TimeseriesClusteringAPI.TimeSeriesController
         @test all(v->0<=v<=1,out["profile"]["combined"])
       end
     end
+    @testset "Cumulative Surprise across plateaus" begin
+      for method in ("classic","Gap","H","Learn","Last")
+        function run_curve(s)
+          out=generate(seed,0,11,method,s,fill(.75,length(s)))
+          return out["timeSeries"][13:end],out["profile"]["surprise"][13:end]
+        end
+        silent=run_curve(zeros(100))
+        @test all(iszero,silent[2])
+        @test run_curve(fill(.000001,100))==silent
+        @test run_curve(fill(.004,100))==silent
+        @test findall(==(1),run_curve(fill(.005,100))[2])==[100]
+        @test findall(==(1),run_curve(fill(.01,100))[2])==[50]
+        @test findall(==(1),run_curve([.3,0.,0.,.2,0.,.99,.01])[2])==[4,7]
+        @test run_curve([1.,.8,.6,.4,.2,zeros(10)...]) ==
+              run_curve([1.,.8,.6,.4,.2,fill(.000001,10)...])
+        s=[.7,.6,.5,.4,.3,.2,.1,fill(.01,10)...]
+        @test cumsum(run_curve(s)[2])==floor.(cumsum(s) .+ 0.5 .+ 1e-12)
+      end
+    end
     @test_throws tc.GenerateRequestError generate(seed,0,11,"invalid",[0.],[0.])
   end
 end
