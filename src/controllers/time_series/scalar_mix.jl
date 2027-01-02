@@ -132,6 +132,29 @@ function due(m,x,r,mode,count)
  end
  g
 end
+# A novel ending may be a one-note variation. Keep the continuation
+# supported by the remaining aligned notes before falling back to one pitch.
+function variation_successor(x,r,width)
+  n = length(x)
+  best = 0.
+  guess = nothing
+  n >= 4 || return nearest_successor(x,r,width)
+  # No matching two-note suffix voted. The substitution must be in
+  # the final pair. Two suffix tables keep this fallback linear.
+  before_last = suffix_matches(@view x[1:n-1])
+  before_pair = suffix_matches(@view x[1:n-2])
+  for lag in 1:n-3
+    hits = x[n] == x[n-lag] ? 1 + before_pair[lag+1] : before_last[lag+1]
+    hits >= 2 || continue
+    score = hits*memoryweight(n,lag-1,r,width)
+    if score > best
+      guess = x[n-lag+1]
+      best = score
+    end
+  end
+  isnothing(guess) ? nearest_successor(x,r,width) : guess
+end
+
 function mix_content(state,m,x,r,lo,hi,u)
  n=length(x);votes=Dict{Int,Tuple{Float64,Int}}()
  for task in m.tasks
@@ -145,7 +168,7 @@ function mix_content(state,m,x,r,lo,hi,u)
    votes[note]=(mass+exp(-(n-j-1)*rate),max(j,b))
   end
  end
- base=isempty(votes) ? nearest_successor(x,r,hi-lo) : argmax(votes)
+ base=isempty(votes) ? variation_successor(x,r,hi-lo) : argmax(votes)
  scalar_experts!(state,x,base,lo,hi,u)
 end
 function scalar_prediction!(state::MixPrediction,m,lo,hi,u=nothing)

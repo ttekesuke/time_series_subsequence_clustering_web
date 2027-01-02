@@ -333,7 +333,7 @@ function trial_complexity(m,row,width,r,cache,key=nothing)
 end
 
 # Score one candidate and its predicted continuation without changing committed history.
-function prediction_run_loss(m,state,u,i,stop,C,R,lo,hi,cache)
+function prediction_run_loss(m,state,u,i,stop,C,R,lo,hi,cache,reference=nothing)
   branch = deepcopy(m)
   st = deepcopy(state)
   loss = 0.
@@ -344,7 +344,12 @@ function prediction_run_loss(m,state,u,i,stop,C,R,lo,hi,cache)
     end
     scalar_prediction!(st,branch,lo,hi,u)
     PolyphonicClusterManager.add_data_point_permanently!(branch,Float64[u])
-    loss += abs(c4(branch,max(hi-lo,1),R[j],cache)-C[j])
+    error = abs(c4(branch,max(hi-lo,1),R[j],cache)-C[j])
+    if reference !== nothing && j-i < length(reference)
+      distance = abs(u-reference[j-i+1])/max(hi-lo,1)
+      error = C[j]*error + (1-C[j])*distance
+    end
+    loss += error
   end
   return loss
 end
@@ -376,13 +381,37 @@ end
 
 include("scalar_mix.jl")
 
-# Every scheduled miss uses the same objective, wherever it occurs.
+# Preserve the continuation that would have played without this miss.
+function variation_reference(m,state,g,i,stop,C,R,lo,hi,cache)
+  state isa MixPrediction || return nothing
+  i>1 && C[i]>C[i-1] && R[i]<1 || return nothing
+  C[i]<trial_complexity(m,Float64[g],hi-lo,R[i],cache) || return nothing
+  reference = Int[g]
+  i==stop && return reference
+  branch = deepcopy(m)
+  st = deepcopy(state)
+  for j in i:stop-1
+    C[j+1] > C[j] && R[j+1]<1 || break
+    u = last(reference)
+    scalar_prediction!(st,branch,lo,hi,u)
+    PolyphonicClusterManager.add_data_point_permanently!(branch,[float(u)])
+    next = scalar_prediction!(st,branch,lo,hi)
+    (isnothing(next) || !(lo<=next<=hi)) && return nothing
+    push!(reference,next)
+  end
+  reference
+end
+
 # For a one-note interval, trial_complexity computes that loss by rollback.
 function scalar_choice(m,state,g,i,stop,C,R,lo,hi,width,cache)
   support = state isa MixPrediction ? mix_support(m,R[i],lo,hi) : nothing
+  reference = variation_reference(m,state,g,i,stop,C,R,lo,hi,cache)
   return argmin((v for v in lo:hi if v!=g)) do v
     loss = stop==i ? abs(trial_complexity(m,Float64[v],width,R[i],cache)-C[i]) :
-      prediction_run_loss(m,state,v,i,stop,C,R,lo,hi,cache)
+      prediction_run_loss(m,state,v,i,stop,C,R,lo,hi,cache,reference)
+    if stop==i && reference !== nothing
+      loss = C[i]*loss + (1-C[i])*abs(v-g)/width
+    end
     evidence = isnothing(support) ? 0. : support[v-lo+1]
     (loss,-evidence,abs(v-g),v)
   end

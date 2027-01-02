@@ -28,6 +28,23 @@ let tc=TimeseriesClusteringAPI.TimeSeriesController
     tc.generate_scalar(params)
   end
   @testset "Scalar Mix" begin
+    @testset "Rising targets vary a motif without flattening its first phrase" begin
+      for lastnote in (6,7), intro in (11,12,13)
+        motif=[0,4,lastnote]
+        targets=clamp.(((1:48).-intro)./100,0.,1.)
+        out=generate(repeat(motif,4),0,11,"Gap",targets,fill(.75,48);c=targets)
+        notes=out["timeSeries"][13:end]
+        firstmiss=intro+10
+        expected=repeat(motif,16)
+        @test notes[1:firstmiss-1]==expected[1:firstmiss-1]
+        @test notes[firstmiss]!=expected[firstmiss]
+        @test notes[firstmiss+1:firstmiss+2]==expected[firstmiss+1:firstmiss+2]
+        @test all(j->!allequal(notes[j:j+3]),firstmiss-1:firstmiss+12)
+        @test cumsum(out["profile"]["surprise"][13:end])==floor.(cumsum(targets) .+ .5 .+ 1e-12)
+      end
+      @test tc.variation_successor([0,4,6,0,4,7],.75,11)==0
+      @test tc.variation_successor([0,4,6,0,4,7,0],.75,11)==4
+    end
     @test tc.gapnext([0,10,25,35,50])==10
     @test tc.gapnext([0,5,12])==9
     seed=repeat([0,4,6],4)
