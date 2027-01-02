@@ -1,5 +1,7 @@
 # 解析を受け付ける（analyse_music_job_start）
 
+[同期解析](analyse_music.md) と同様、実測値が必要なら開始時に `analyse_music.profile_recency` を指定する。受付時はジョブ情報だけが返る。完了後に [結果取得](analyse_music_job_result.md) で実測値を読む。
+
 `POST /api/web/time_series/analyse_music_job_start`
 
 analyse_music 配下の同期解析と同じ入力。

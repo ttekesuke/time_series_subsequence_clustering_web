@@ -1,14 +1,14 @@
 # MusicXMLを同期解析する（analyse_music）
 
-## Complexity と Surprise
+## 実測値を取得する
 
-全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。 target_engine.jl の c4 で採点し、反復区間の集計は候補間で共有しない。
+画面では Recency の初期値は0。API では `analyse_music.profile_recency` に0〜1の数値を渡す。省略または null なら profile は付かない。ClusteringGenerate の Memory と同じ向きで比較する場合は 1 − Memory を指定する。
 
-music_profiles は声部別と全体の profile_series に dimension を渡す。combined は Z。音高とタイの全体値は従来の集約値、他は安定した声部スロットで符号化した行を使う。
+[音楽生成](generate_polyphonic.md) と共通の [Z](../domains/metrics.md) で、入力済みの楽譜を順に採点する。予測を外す位置の指定や候補の変奏は行わない。音高、音域、音量、和音幅、密度、タイの6項目が対象。たとえば `dimensions.vol.profile.global.combined` は音量の全体 Complexity。`global.surprise` は的中0、外れ1、予測不能は null。声部別の結果は同じ profile の `streams` で声部IDを指定して読む。
 
-analyse_music.profile_recency を0〜1で指定すると music_profiles が各時点の確定済み入力だけを使って profile.global と profile.streams を作る。merge_threshold_ratio も渡す。生成目標や仮評価を読み込まない。
+`MusicAnalysis.analyse_music_payload` は数値の範囲外・真偽値・文字列を invalid_profile_recency として拒否する。`music_profiles` は note と tie の全体値に集約列を使い、他は声部の位置を保持する。profile_series は追加前に予測し、追加後に combined を採点する。compact_cluster_view でも profile は残る。
 
-## 従来の処理と共通仕様
+## 入出力
 
 | 項目 | 契約 |
 |---|---|
@@ -33,6 +33,7 @@ analyse_music.profile_recency を0〜1で指定すると music_profiles が各�
   "analyse_music": {
     "source_type": "upload",
     "filename": "excerpt.musicxml",
+    "profile_recency": 0.75,
     "musicxml_text": "<score-partwise>…</score-partwise>",
     "compact_cluster_view": true
   }

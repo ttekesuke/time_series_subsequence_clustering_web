@@ -1,14 +1,12 @@
 # MusicXMLを同期解析する（analyse_music）
 
-## Complexity と Surprise
+## 実測値を取得する
 
-全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。
+画面では Recency の初期値は0。API では `analyse_music.profile_recency` に0〜1の数値を渡す。省略または null なら profile は付かない。ClusteringGenerate の Memory と同じ向きで比較する場合は 1 − Memory を指定する。
 
-Complexity は生成と同じ Z で計算する。MusicXML から得る音高、音域、音量、和音幅、密度、タイが対象。音色や合成用のエンベロープは復元できない。
+[音楽生成](generate_polyphonic.md) と共通の [Z](../domains/metrics.md) で、入力済みの楽譜を順に採点する。予測を外す位置の指定や候補の変奏は行わない。音高、音域、音量、和音幅、密度、タイの6項目が対象。たとえば `dimensions.vol.profile.global.combined` は音量の全体 Complexity。`global.surprise` は的中0、外れ1、予測不能は null。声部別の結果は同じ profile の `streams` で声部IDを指定して読む。
 
-MusicAnalyse は入力された音を順に採点する。生成用の目標入力は不要。Surprise は予測が当たれば0、外れれば1、予測がなければ空欄。
-
-## 従来の処理と共通仕様
+## 入出力
 
 `POST /api/web/time_series/analyse_music`
 

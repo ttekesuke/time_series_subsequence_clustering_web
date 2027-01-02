@@ -14,7 +14,15 @@ MusicGenerate ではタブ2で Complexity、タブ3で対応する Surprise を�
 
 多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 
-## 従来の処理と共通仕様
+## 確定後の比較
+
+[単系列の Mix](generate.md) の変奏処理は使わない。歌声トークンを除くクラスタ生成対象について、確定した演奏データから全体の実測値を再計算する。初期音は履歴として使い、比較表には生成区間だけを載せる。
+
+`profileComparison.vol.combined` は音量の Complexity、`profileComparison.vol.surprise` は予測の正誤。各項目には目標 `target`、実測 `measured`、実測できた件数 `count`、平均絶対誤差 `mae` が入る。Surprise の mae は各音の誤差の平均なので、曲全体で予測を外した割合と目標割合の差とは異なる。
+
+## 入出力
+
+[3ステップ分の入力例](../../../config/warmup_generate_polyphonic.json) は [GitHub Actions への送信](dispatch_generate_polyphonic.md) にも使える。
 
 `POST /api/web/time_series/generate_polyphonic`
 

@@ -1,5 +1,7 @@
 # 数列の中から繰り返しを見つける（analyse）
 
+反復の位置を確認するための処理。Complexity と Surprise の目標を受け取らず、実測 profile も返さない。数列を生成して目標と比較する場合は [generate](generate.md) を使う。
+
 `POST /api/web/time_series/analyse`
 
 analyse.time_series と任意の merge_threshold_ratio、contextual_min_width、compact_cluster_view。

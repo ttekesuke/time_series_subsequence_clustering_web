@@ -1,4 +1,4 @@
-# 複雑度の目標に沿って数列を伸ばす（generate）
+# Complexity と Surprise に沿って数列を伸ばす（generate）
 
 ## Web の標準方式 Mix · Gap
 
@@ -12,7 +12,7 @@ Clustering Generate の Prediction method で方式を選ぶ。API の `generate
 | Learn | Gap と H の的中実績を比較し、Gap が劣る間は H を使う |
 | classic | 従来の予測と採点を使う |
 
-Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰させない。API には `recency_center = 1 − Memory` を送り、不足分の Memory は 0.25。Mix では全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。 Memory が 0 でも、複雑度の評価には短い履歴が残る。Classic とは複雑度の尺度が異なる。
+Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰させない。API には `recency_center = 1 − Memory` を送り、不足分の Memory は 0.25。Mix では全クラスタの過去の反復を使う [Z の計算](../domains/metrics.md) で Complexity を求める。Memory が 0 でも、複雑度の評価には短い履歴が残る。Classic とは複雑度の尺度が異なる。
 
 ## Surprise の累積回数（全方式共通）
 
@@ -22,7 +22,7 @@ Mix の Memory は 0 で直前の値を予測し、1 で履歴を時間減衰さ
 - 0.005 は100音目、0.01 は50音目で1回外す。
 - 0.3、0、0.2 の順なら3音目に累計が0.5となり、1回外す。
 
-## 次の音の選び方（全方式共通）
+## 次の音の選び方
 
 予測を外す位置では、予測音以外の各候補について、次に外す予定の直前まで続きを仮生成する。次の予定がなければ入力の最後まで評価する。通常は各位置で実測 Complexity と目標値の差の絶対値を足し、合計が最小の候補を採用する。連続して予測を外す場合の評価区間は1音だけになる。
 
@@ -34,40 +34,47 @@ Mix では目標が上昇していても、反復中の 046 の実測 Complexity
 
 実装は [target_engine.jl](../../../src/controllers/time_series/target_engine.jl) と [scalar_mix.jl](../../../src/controllers/time_series/scalar_mix.jl)。テストは `julia --project=. test/scalar_mix.jl`。
 
-## Classic の Complexity と Surprise
+## Classic と Mix の違い
 
 Complexity は C4 で採点する。音域の両端だけを行き来するより、広い範囲の複数の値を使うほど高得点になる。詳しくは[指標の計算](../domains/metrics.md)を参照。
 
 ClusteringGenerate は Complexity と Surprise の2行を同じステップ数で編集する。どちらも必要。0,4,6 を反復させる場合は初期値に反復を入れ、Surprise を0にする。最初から予測を守ると Complexity を変える自由は限られる。
 
-## 従来の処理と共通仕様
+## 入出力
 
 `POST /api/web/time_series/generate`
 
 generate.first_elements、complexity_transition、surprise_transition、recency_center はカンマ区切り。range_min/max が候補整数の両端。
 
 1. 初期列を固定レンジで順にクラスタ化する。
-2. 各位置で予測し、累積 Surprise と予測区間の Complexity 誤差で次の値を選ぶ。
+2. 累積 Surprise で予測を外す位置を決め、候補の先読みと変奏時の参照列を使って次の値を選ぶ。
 3. 選んだ1音だけを確定し、予測履歴を更新する。
 
 **受け取るもの**　timeSeries、complexityTransition、surpriseTransition、profile、compressedClusterSpans、processingTime。初期区間の目標はnull。
 
-**境界条件**　範囲の逆転は422 invalid_range。recencyの不足分は0.75、compact指定で木とtimelineを省く。
+**境界条件**　範囲の逆転は422 invalid_range。recency_center の不足分は 0.75。`compact_cluster_view: true` は clusters と clusteredSubsequences を省き、compressedClusterSpans は残す。
 
-## 要求の形
+## 046 の変奏を試す
+
+First Elements は 046 を4回。生成する32音のうち最初の12音は両目標を0にし、続く20音は0.01ずつ上げる。画面の Memory 0.25 は API の recency_center 0.75 に対応する。
+
+初期12音を含む33音目までは 046 が続く。生成22音目で Surprise の累計が0.55となり、初めて予測を外す。全体の34音目から `246 046 036` と変化する。これは下記の設定での一例。音型を固定したり、同音連打を禁止したりする処理はない。
+
+`complexityTransition` と `surpriseTransition` は目標。`profile.combined` と `profile.surprise` は初期列も含む実測値。Surprise の0.2は外れの目標割合で、各音の実測は的中0、外れ1、予測不能は null。目標との比較では初期列を除く。
 
 ```json
 {
   "generate": {
-    "first_elements": "0,1,3",
-    "complexity_transition": "0.2,0.5",
-    "surprise_transition": "0,0.25",
+    "first_elements": "0,4,6,0,4,6,0,4,6,0,4,6",
+    "prediction_method": "Gap",
+    "profile_mode": "both",
+    "complexity_transition": "0,0,0,0,0,0,0,0,0,0,0,0,0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1,0.11,0.12,0.13,0.14,0.15,0.16,0.17,0.18,0.19,0.2",
+    "surprise_transition": "0,0,0,0,0,0,0,0,0,0,0,0,0.01,0.02,0.03,0.04,0.05,0.06,0.07,0.08,0.09,0.1,0.11,0.12,0.13,0.14,0.15,0.16,0.17,0.18,0.19,0.2",
     "merge_threshold_ratio": 0.02,
     "range_min": 0,
     "range_max": 11,
-    "recency_center": "0.0,0.0",
-    "contextual_min_width": 1.0,
-    "job_id": "warmup-generate"
+    "recency_center": "0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75",
+    "compact_cluster_view": true
   }
 }
 ```

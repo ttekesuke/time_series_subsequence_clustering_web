@@ -14,7 +14,15 @@ generate_polyphonic の有効な各次元に既存の Complexity 3配列と prof
 
 多声部では声部別と全体のクラスタ後続予測を使う。Surprise の不足・超過と Complexity 誤差に、従来の音域、和音、声部間の条件も加味する。直後が Surprise 0 の場合は、各候補からその区間の予測列を仮評価する。仮評価では現在の声部数と Recency を使うため、将来の制約や声部交替によって実際の結果は変わる。profileComparison は全体の確定値から再計算する。
 
-## 従来の処理と共通仕様
+## 確定後の比較
+
+[単系列の Mix](generate.md) の変奏処理は使わない。歌声トークンを除くクラスタ生成対象について、確定した演奏データから全体の実測値を再計算する。初期音は履歴として使い、比較表には生成区間だけを載せる。
+
+`profileComparison.vol.combined` は音量の Complexity、`profileComparison.vol.surprise` は予測の正誤。各項目には目標 `target`、実測 `measured`、実測できた件数 `count`、平均絶対誤差 `mae` が入る。Surprise の mae は各音の誤差の平均なので、曲全体で予測を外した割合と目標割合の差とは異なる。
+
+`profile_comparison` は null を除外し、件数0なら mae を null にする。タイは全声部の平均、AREA は確定した音高からバンドを再構築する。voice_token は timeSeries に埋め込みがないため比較対象外。
+
+## 入出力
 
 | 項目 | 契約 |
 |---|---|
@@ -32,83 +40,29 @@ generate_polyphonic の有効な各次元に既存の Complexity 3配列と prof
 
 ## 要求の形
 
+[送信できる3ステップ分の JSON](../../../config/warmup_generate_polyphonic.json) を参照。次の抜粋は音量の Surprise だけを示す。送信時には対応する Complexity と他の有効な次元の設定も必要になる。
+
 ```json
 {
-  "generate_polyphonic": {
-    "bpm": 480,
-    "future_bpm": [
-      480
-    ],
-    "initial_context_bpm": [
-      480
-    ],
-    "initial_context": [
-      [
-        [
-          [
-            60
-          ],
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0,
-          1.0,
-          0.0
-        ]
+  "profiles": {
+    "vol": {
+      "mode": "both",
+      "global": [
+        0,
+        0,
+        0
+      ],
+      "center": [
+        0,
+        0,
+        0
+      ],
+      "span": [
+        0,
+        0,
+        0
       ]
-    ],
-    "stream_counts": [
-      1
-    ],
-    "stream_strength_target": [
-      0.5
-    ],
-    "stream_strength_spread": [
-      0.2
-    ],
-    "dissonance_target": [
-      0.3
-    ],
-    "profiles": {"vol": {"mode":"both","global":[0],"center":[0],"span":[0]}},
-    "vol_global_complexity_target": [
-      0.5
-    ],
-    "vol_stream_complexity_center": [
-      0.5
-    ],
-    "vol_stream_complexity_span": [
-      0.2
-    ],
-    "vol_concordance": [
-      0.5
-    ],
-    "vol_value_target": [
-      0.5
-    ],
-    "vol_value_radius": [
-      1.0
-    ],
-    "area_global": [
-      0.5
-    ],
-    "area_center": [
-      0.5
-    ],
-    "area_spread": [
-      0.2
-    ],
-    "area_conc": [
-      0.5
-    ],
-    "note_register_freedom": [
-      1.0
-    ],
-    "merge_threshold_ratio": 0.02,
-    "job_id": "warmup-generate-polyphonic"
+    }
   }
 }
 ```

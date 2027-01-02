@@ -1,5 +1,7 @@
 # 生成をGitHub Actionsに渡す（dispatch_generate_polyphonic）
 
+[多声生成の入力と実測値](generate_polyphonic.md) を参照。単系列の prediction_method は使わない。受付応答に profileComparison は含まれない。生成結果は実行完了後の成果物で確認する。
+
 | 項目 | 契約 |
 |---|---|
 | HTTP | `POST /api/web/time_series/dispatch_generate_polyphonic` |
@@ -16,85 +18,7 @@
 
 ## 要求の形
 
-```json
-{
-  "generate_polyphonic": {
-    "bpm": 480,
-    "future_bpm": [
-      480
-    ],
-    "initial_context_bpm": [
-      480
-    ],
-    "initial_context": [
-      [
-        [
-          [
-            60
-          ],
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0.5,
-          0,
-          1.0,
-          0.0
-        ]
-      ]
-    ],
-    "stream_counts": [
-      1
-    ],
-    "stream_strength_target": [
-      0.5
-    ],
-    "stream_strength_spread": [
-      0.2
-    ],
-    "dissonance_target": [
-      0.3
-    ],
-    "vol_global_complexity_target": [
-      0.5
-    ],
-    "vol_stream_complexity_center": [
-      0.5
-    ],
-    "vol_stream_complexity_span": [
-      0.2
-    ],
-    "vol_concordance": [
-      0.5
-    ],
-    "vol_value_target": [
-      0.5
-    ],
-    "vol_value_radius": [
-      1.0
-    ],
-    "area_global": [
-      0.5
-    ],
-    "area_center": [
-      0.5
-    ],
-    "area_spread": [
-      0.2
-    ],
-    "area_conc": [
-      0.5
-    ],
-    "note_register_freedom": [
-      1.0
-    ],
-    "merge_threshold_ratio": 0.02,
-    "job_id": "warmup-generate-polyphonic"
-  }
-}
-```
+[3ステップ分の入力例](../../../config/warmup_generate_polyphonic.json) の最上位キー `generate_polyphonic` を保って送る。クラスタ生成する次元には Complexity と Surprise の両方を指定する。[入力規則と比較結果](generate_polyphonic.md) は直接生成と共通。
 
 ## 関連する回帰仕様
 
